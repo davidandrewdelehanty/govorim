@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Crossword from "./Crossword.jsx";
 import Trail from "./Trail.jsx";
 import Geo from "./Geo.jsx";
-import { startTension } from "./chiptune.js";
+import { startTension, startBard } from "./chiptune.js";
 import { Cheer, useCheer, useTune } from "./fx.jsx";
 import { Wordle, Chain } from "./WordGames.jsx";
 import Blaster from "./Blaster.jsx";
@@ -396,7 +396,7 @@ export default function Games({ game, vocab, within, recordings, onBack }) {
   var usesWords = ["hang", "cross", "scramble", "wordle", "chain"].indexOf(game) !== -1;
   // Hangman, Числоед, the blaster, the trail and the map bring their own music.
   var ownMusic = game === "hang" || game === "munch" || game === "blaster" || game === "trail" || game === "geo";
-  var tune = useTune(0);
+  var tune = useTune(0, true, game === "durak" ? startBard : undefined);
   var [top, setTop] = useState(function () { return savedTop(game); });
   // [rank, word, meaning] for the commonest words, fetched once per visit.
   var [common, setCommon] = useState(null);

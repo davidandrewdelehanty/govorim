@@ -89,3 +89,58 @@ export function startTension() {
     stop: function () { clearInterval(timer); try { master.disconnect(); } catch (e) {} }
   };
 }
+
+// A quiet seven-string-style guitar for the card table, in the manner of a
+// Russian bard: a slow waltz in A minor, bass then two soft chords. Written for
+// this app; each string is a plucked-string model, so there are no sound files.
+var BARD = [ // bass, then the chord above it (semitones from A4)
+  [-24, [-12, -9, -5]], [-24, [-12, -9, -5]], [-19, [-12, -7, -4]], [-19, [-12, -7, -4]],
+  [-17, [-13, -10, -7]], [-17, [-13, -10, -5]], [-24, [-12, -9, -5]], [-17, [-13, -9, -5]],
+];
+var TUNE = [null, 0, null, -2, -4, null, 1, null, null, 0, -5, null, -4, null, -2, null, null, null, 3, null, 0, null, -1, null];
+var strings = {};
+function string(ctx, freq) {
+  var key = ctx.sampleRate + ":" + freq.toFixed(1);
+  if (!strings[key]) {
+    var rate = ctx.sampleRate, buf = ctx.createBuffer(1, Math.floor(rate * 1.8), rate), d = buf.getChannelData(0);
+    var n = Math.round(rate / freq), ring = new Float32Array(n), prev = 0;
+    for (var i = 0; i < n; i++) { prev = (prev + (Math.random() * 2 - 1)) / 2; ring[i] = prev * 2; }
+    for (var j = 0; j < d.length; j++) {
+      var k = j % n;
+      d[j] = ring[k] * Math.min(1, (d.length - j) / (rate * 0.2));
+      ring[k] = 0.498 * (ring[k] + ring[(k + 1) % n]);
+    }
+    strings[key] = buf;
+  }
+  return strings[key];
+}
+
+export function startBard() {
+  var ctx = getCtx();
+  if (!ctx) return { level: function () {}, mute: function () {}, stop: function () {} };
+  var master = ctx.createGain(), soft = ctx.createBiquadFilter(), beat = 0, next = ctx.currentTime + 0.05, BEAT = 0.52;
+  soft.type = "lowpass"; soft.frequency.value = 2600;
+  soft.connect(master); master.connect(ctx.destination);
+  var pluck = function (semi, when, vol) {
+    var s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = string(ctx, F(semi)); g.gain.value = vol;
+    s.connect(g); g.connect(soft); s.start(when);
+  };
+  var timer = setInterval(function () {
+    if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
+    while (next < ctx.currentTime + 0.25) {
+      var bar = BARD[Math.floor(beat / 3) % BARD.length], at = beat % 3;
+      if (at === 0) pluck(bar[0], next, 0.22);
+      else bar[1].forEach(function (s, i) { pluck(s, next + i * 0.022, 0.07); });
+      // a wandering melody, resting on the first time round
+      var m = TUNE[beat % TUNE.length];
+      if (m !== null && Math.floor(beat / TUNE.length) % 2 === 1) pluck(m, next + 0.01, 0.12);
+      next += BEAT; beat++;
+    }
+  }, 60);
+  return {
+    level: function () {},   // the guitar never gets tense
+    mute: function (quiet) { master.gain.value = quiet ? 0 : 1; },
+    stop: function () { clearInterval(timer); try { master.disconnect(); } catch (e) {} }
+  };
+}
