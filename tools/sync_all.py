@@ -49,6 +49,8 @@ def run(entry, verbose=True):
         path = 'private/books/' + fn
         if not os.path.exists(path): return None
     base = os.path.basename(fn).rsplit('.', 1)[0]
+    # Onegin's maps come from tools/stanza_sync.py; don't overwrite them.
+    if base.endswith('Евгений Онегин'): return None
     try:
         chs = fb2_chapters(path)
     except Exception as e:
