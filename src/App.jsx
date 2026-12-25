@@ -20279,6 +20279,14 @@ quizMode ? (
         .acct-since{font-family:var(--serif);font-style:italic;font-size:13.5px;color:var(--ink-3);margin-top:2px}
         .acct-sec{padding:18px 0;border-bottom:1px solid var(--rule-soft)}
         .acct-sec:last-of-type{border-bottom:0}
+        /* Folded sections: one line each until opened. */
+        .acct-fold{padding:11px 0}
+        .acct-fold>summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;flex-wrap:wrap;margin:0}
+        .acct-fold>summary::-webkit-details-marker{display:none}
+        .acct-fold>summary::after{content:"+";margin-left:auto;font-size:16px;letter-spacing:0}
+        .acct-fold[open]>summary{margin-bottom:12px}
+        .acct-fold[open]>summary::after{content:"−"}
+        .acct-body .acct-id{padding-bottom:12px}
         .acct-h{font-family:var(--sans);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink-2);margin-bottom:12px}
         .acct-row{display:flex;gap:10px}
         .acct-in{flex:1;font-size:15px;padding:8px 11px}
@@ -22233,8 +22241,8 @@ quizMode ? (
                 var seenCut = noticesSeenAt;
                 var list = notices.slice(0, 30);
                 return (
-                  <div className="acct-list acct-inbox">
-                    <div className="acct-sub">Likes on your quotes{noticesUnread.length ? <span className="acct-inbox-new"> · {noticesUnread.length} new</span> : null}</div>
+                  <details className="acct-sec acct-fold acct-inbox">
+                    <summary className="acct-h">See likes on your quotes <span className="acct-cnt">{notices.length}</span>{noticesUnread.length ? <span className="acct-inbox-new"> · {noticesUnread.length} new</span> : null}</summary>
                     {list.map(function(n){
                       var fresh = (n.at || 0) > seenCut;
                       return (
@@ -22250,7 +22258,7 @@ quizMode ? (
                         </div>
                       );
                     })}
-                  </div>
+                  </details>
                 );
               })()}
               {(function(){
@@ -22350,7 +22358,7 @@ quizMode ? (
                 return (
                   <>
                     <div className="acct-id">
-                      <Avatar id={me.avatar} name={me.username || me.email} size={64} />
+                      <Avatar id={me.avatar} name={me.username || me.email} size={44} />
                       <div className="acct-id-t">
                         <div className="acct-name">{me.username || <span className="acct-none">No username yet</span>}</div>
                         <div className="acct-mail">{me.email}</div>
@@ -22367,8 +22375,8 @@ quizMode ? (
                       </button>
                     </div>
 
-                    <div className="acct-sec">
-                      <div className="acct-h">Username</div>
+                    <details className="acct-sec acct-fold" open={!me.username}>
+                      <summary className="acct-h">{me.username ? "Change username" : "Choose a username"}</summary>
                       <form className="acct-row" onSubmit={function(e){
                         e.preventDefault();
                         var n = acctName.trim();
@@ -22385,10 +22393,10 @@ quizMode ? (
                         <div className={"acct-msg" + (acctNameMsg.ok ? " ok" : " bad")}>{acctNameMsg.text}</div>
                       )}
                       <div className="acct-note">Unique on the site. Three to twenty-four characters, Latin or Cyrillic.</div>
-                    </div>
+                    </details>
 
-                    <div className="acct-sec">
-                      <div className="acct-h">Avatar</div>
+                    <details className="acct-sec acct-fold">
+                      <summary className="acct-h">Change avatar</summary>
                       <div className="acct-photo-row">
                         <input ref={photoInputRef} type="file" accept="image/*" hidden
                           onChange={function(e){ uploadPhoto(e.target.files && e.target.files[0]); }} />
@@ -22424,10 +22432,10 @@ quizMode ? (
                         })}
                       </div>
                       {acctSaved && <div className="acct-msg ok">{acctSaved}</div>}
-                    </div>
+                    </details>
 
-                    <div className="acct-sec">
-                      <div className="acct-h">Reading</div>
+                    <details className="acct-sec acct-fold">
+                      <summary className="acct-h">Reading stats <span className="acct-cnt">{st.current} day streak</span></summary>
                       <div className="acct-stats">
                         {tile(fmtInt(tot.read), "Russian words read")}
                         {tile(tot.days, "days with a session")}
@@ -22443,10 +22451,10 @@ quizMode ? (
                         {tile(best ? fmtInt(best.n) : "—", best ? "best day, " + fmtDay(best.k) : "best day")}
                         {tile(Object.keys(bookmarkMap || {}).length, "bookmarks")}
                       </div>
-                    </div>
+                    </details>
 
-                    <div className="acct-sec">
-                      <div className="acct-h">Books finished <span className="acct-cnt">{doneList.length}{doneWords ? " \u00b7 " + fmtWords(doneWords) : ""}</span></div>
+                    <details className="acct-sec acct-fold">
+                      <summary className="acct-h">Books finished <span className="acct-cnt">{doneList.length}{doneWords ? " \u00b7 " + fmtWords(doneWords) : ""}</span></summary>
                       {!doneList.length && <div className="acct-note" style={{marginTop:0}}>None yet. Mark a book as read when you reach the end, and it is listed here.</div>}
                       {doneList.map(function(f){
                         var m = findBook(f);
@@ -22458,7 +22466,7 @@ quizMode ? (
                           </div>
                         );
                       })}
-                    </div>
+                    </details>
 
                     {(function(){
                       var earned = badges.filter(function(b){ return b.earned; })
@@ -22481,8 +22489,8 @@ quizMode ? (
                       };
                       var groups = [["kind", "Kinds of work"], ["author", "Authors"], ["bible", "Books of the Bible"], ["course", "Courses"], ["milestone", "Milestones"]];
                       return (
-                        <div className="acct-sec">
-                          <div className="acct-h">Награды · Badges <span className="acct-cnt">{earned.length} of {badges.length}</span></div>
+                        <details className="acct-sec acct-fold">
+                          <summary className="acct-h">Награды · Badges <span className="acct-cnt">{earned.length} of {badges.length}{badgeFresh.length ? " \u00b7 " + badgeFresh.length + " new" : ""}</span></summary>
                           {earned.length > 0
                             ? <div className="bdg-grid">{earned.map(function(b){ return medal(b, b.id); })}</div>
                             : <div className="acct-note" style={{marginTop:0}}>None yet. Finish a book, keep a streak, review your words — badges come for all of it.</div>}
@@ -22575,12 +22583,12 @@ quizMode ? (
                               </div>
                             );
                           })()}
-                        </div>
+                        </details>
                       );
                     })()}
 
-                    <div className="acct-sec">
-                      <div className="acct-h">Words</div>
+                    <details className="acct-sec acct-fold">
+                      <summary className="acct-h">Words</summary>
                       <div className="acct-stats">
                         {tile(vocabL.length, "saved to your vocabulary")}
                         {tile(learnedL.length, "retired as learned")}
@@ -22624,10 +22632,10 @@ quizMode ? (
                           </div>
                         </div>
                       )}
-                    </div>
+                    </details>
 
-                    <div className="acct-sec">
-                      <div className="acct-h">Leaderboard</div>
+                    <details className="acct-sec acct-fold">
+                      <summary className="acct-h">Leaderboard</summary>
                       {!me.username ? (
                         <div className="acct-note" style={{marginTop:0}}>Set a username above to appear on the leaderboard.</div>
                       ) : (
@@ -22640,10 +22648,10 @@ quizMode ? (
                         onClick={function(){ setShowAcct(false); stopTTS(); loadBoards(); setTab("leaders"); }}>
                         See the full leaderboard →
                       </button>
-                    </div>
+                    </details>
 
-                    <div className="acct-sec">
-                      <div className="acct-h">Music and case drills</div>
+                    <details className="acct-sec acct-fold">
+                      <summary className="acct-h">Music and case drills</summary>
                       <div className="acct-stats">
                         {tile(songKeys.length, "songs opened")}
                         {tile(plays, "times played")}
@@ -22651,7 +22659,7 @@ quizMode ? (
                         {tile(dr.questions ? Math.round(((dr.correct || 0) / dr.questions) * 100) + "%" : "—",
                               "of " + (dr.questions || 0) + " answers right")}
                       </div>
-                    </div>
+                    </details>
                     <div className="acct-note" style={{textAlign:"center"}}>
                       Songs and case drills have been recorded since September 2026.
                     </div>
