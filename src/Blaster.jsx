@@ -8,21 +8,24 @@ import { useCheer, useTune } from "./fx.jsx";
 var rnd = function (a, b) { return a + Math.floor(Math.random() * (b - a + 1)); };
 var H = 380;
 
-function round(level) {
-  var kind = rnd(0, level > 2 ? 2 : 1), a, b, answer, text;
+// The four operations take turns: plus, minus, times, divided by. Times and
+// division stay inside the basic table (2–9).
+function round(level, turn) {
+  var kind = turn % 4, a, b, answer, text;
   if (kind === 0) { a = rnd(1, 10 + level * 4); b = rnd(1, 10 + level * 3); answer = a + b; text = words(a) + " плюс " + words(b); }
   else if (kind === 1) { a = rnd(5, 20 + level * 5); b = rnd(1, a); answer = a - b; text = words(a) + " минус " + words(b); }
-  else { a = rnd(2, 9); b = rnd(2, 9); answer = a * b; text = words(a) + " умножить на " + words(b); }
+  else if (kind === 2) { a = rnd(2, 9); b = rnd(2, 9); answer = a * b; text = words(a) + " умножить на " + words(b); }
+  else { answer = rnd(2, 9); b = rnd(2, 9); text = words(answer * b) + " разделить на " + words(b); }
   var options = [answer];
   while (options.length < 4) {
     var v = Math.max(0, Math.min(99, answer + rnd(-9, 9)));
     if (options.indexOf(v) === -1) options.push(v);
   }
   options.sort(function () { return Math.random() - 0.5; });
-  return { text: text, answer: answer, rocks: options.map(function (v, i) { return { v: v, lane: i, y: -28 - rnd(0, 30), dead: false }; }) };
+  return { turn: turn, text: text, answer: answer, rocks: options.map(function (v, i) { return { v: v, lane: i, y: -28 - rnd(0, 30), dead: false }; }) };
 }
 
-var fresh = function () { return { level: 1, score: 0, lives: 3, r: round(1), shot: null, msg: "" }; };
+var fresh = function () { return { level: 1, score: 0, lives: 3, r: round(1, 0), shot: null, msg: "" }; };
 
 export default function Blaster() {
   var [g, setG] = useState(fresh);
@@ -47,7 +50,7 @@ export default function Blaster() {
         var rocks = s.r.rocks.map(function (k) { return Object.assign({}, k, { y: k.y + speed }); });
         var landed = rocks.some(function (k) { return !k.dead && k.v === s.r.answer && k.y > H - 100; });
         var shot = s.shot && s.shot.left > 0 ? Object.assign({}, s.shot, { left: s.shot.left - 1 }) : null;
-        if (landed) return Object.assign({}, s, { lives: s.lives - 1, r: round(s.level), shot: shot, msg: "Мимо! Это было " + s.r.answer + "." });
+        if (landed) return Object.assign({}, s, { lives: s.lives - 1, r: round(s.level, s.r.turn + 1), shot: shot, msg: "Мимо! Это было " + s.r.answer + "." });
         return Object.assign({}, s, { r: Object.assign({}, s.r, { rocks: rocks }), shot: shot });
       });
     }, 40);
@@ -65,7 +68,7 @@ export default function Blaster() {
         return Object.assign({}, s, { lives: s.lives - 1, shot: shot, r: Object.assign({}, s.r, { rocks: rocks }), msg: "Не то!" });
       }
       var score = s.score + 10, level = 1 + Math.floor(score / 60);
-      return Object.assign({}, s, { score: score, level: level, shot: shot, r: round(level), msg: "Бум!" });
+      return Object.assign({}, s, { score: score, level: level, shot: shot, r: round(level, s.r.turn + 1), msg: "Бум!" });
     });
   };
   var button = { fontFamily: "'Literata',serif", fontSize: 18, padding: "12px 34px", borderRadius: 10, cursor: "pointer", border: "1px solid #2a1f14", background: "#2a1f14", color: "#fff" };

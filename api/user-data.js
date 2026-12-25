@@ -171,7 +171,7 @@ export default async function handler(req, res) {
     // The score is reported by the reader's own browser, so it is a friendly
     // board rather than a refereed one.
     if (req.query.anon === "gamescore") {
-      const GAMES = ["hang", "scramble", "numbers", "cross", "colours", "munch", "wordle", "chain", "blaster", "durak", "ochko", "trail", "geo"];
+      const GAMES = ["hang", "scramble", "numbers", "cross", "colours", "munch", "wordle", "chain", "blaster", "durak", "ochko", "trail", "geo", "world"];
       const b = req.body || {};
       const game = String((req.method === "GET" ? req.query.game : b.game) || "");
       if (GAMES.indexOf(game) < 0) return res.status(400).json({ error: "No such game." });

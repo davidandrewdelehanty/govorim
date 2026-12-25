@@ -1,7 +1,10 @@
 // «Сибирский тракт»: get a party from Москва to Владивосток before winter, with
 // food, money and health to look after. Everything is said in simple Russian,
 // with the English a tap away.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { startBard } from "./chiptune.js";
+import { play, setMuted } from "./sfx.js";
+import { Scene, RouteMap, Hunt, Ford, KEYFRAMES } from "./TrailScenes.jsx";
 import { best } from "./scores.js";
 import { useCheer, useTune } from "./fx.jsx";
 
@@ -20,11 +23,14 @@ var CITIES = [
   [9290, "Владивосток", "The Pacific Ocean. The end of the road."],
 ];
 var END = 9290, WINTER = 90;   // days until the frost
+// The great rivers, each met on the way into its city.
+var RIVERS = { 420: "Ока", 820: "Волга", 1440: "Кама", 2720: "Иртыш", 3340: "Обь", 4100: "Енисей", 8520: "Амур" };
+var SHOTS = 10;   // cartridges bought at a time
 
 var JOBS = [
   { ru: "Купец", en: "Merchant: plenty of money", money: 1600, hunt: 1, bonus: 1 },
   { ru: "Учитель", en: "Teacher: less money, double score", money: 1000, hunt: 1, bonus: 2 },
-  { ru: "Охотник", en: "Hunter: little money, finds twice the food, triple score", money: 600, hunt: 2, bonus: 3 },
+  { ru: "Охотник", en: "Hunter: little money, more cartridges, twice the meat, triple score", money: 600, hunt: 2, bonus: 3 },
 ];
 
 // Each event: the Russian, the English, and either a result or two choices.
@@ -32,9 +38,6 @@ var EVENTS = [
   { ru: "Сломалось колесо.", en: "A wheel has broken.", picks: [
     { ru: "Купить новое", en: "Buy a new one", money: -80 },
     { ru: "Чинить самим", en: "Mend it ourselves", days: 3 } ] },
-  { ru: "Перед вами широкая река.", en: "A wide river lies ahead.", picks: [
-    { ru: "Ждать паром", en: "Wait for the ferry", money: -40, days: 2 },
-    { ru: "Идти вброд", en: "Wade across", risk: 0.4, lose: { food: -40, health: -15 } } ] },
   { ru: "Старушка приглашает вас на чай.", en: "An old woman invites you in for tea.", picks: [
     { ru: "Спасибо, с удовольствием!", en: "Thank you, with pleasure!", health: 12, days: 1 },
     { ru: "Нет, спасибо, мы спешим.", en: "No, thank you, we are in a hurry." } ] },
@@ -44,8 +47,8 @@ var EVENTS = [
   { ru: "Вы нашли грибы.", en: "You have found mushrooms.", picks: [
     { ru: "Съесть всё", en: "Eat them all", risk: 0.3, lose: { health: -25 }, food: 20 },
     { ru: "Не трогать", en: "Leave them alone" } ] },
-  { ru: "Пошёл сильный дождь. Дорога стала грязью.", en: "Heavy rain. The road has turned to mud.", days: 2 },
-  { ru: "Ночью было очень холодно. Кто-то простудился.", en: "A very cold night. Someone has caught a chill.", health: -14 },
+  { ru: "Пошёл сильный дождь. Дорога стала грязью.", en: "Heavy rain. The road has turned to mud.", days: 2, weather: "rain" },
+  { ru: "Ночью было очень холодно. Кто-то простудился.", en: "A very cold night. Someone has caught a chill.", health: -14, weather: "cold" },
   { ru: "Мыши съели часть еды.", en: "Mice have eaten some of the food.", food: -30 },
   { ru: "Крестьяне дали вам хлеба и молока.", en: "Villagers gave you bread and milk.", food: 35 },
   { ru: "Вы нашли на дороге кошелёк.", en: "You found a purse on the road.", money: 70 },
@@ -84,9 +87,16 @@ export default function Trail() {
   var [s, setS] = useState(null);
   var [english, setEnglish] = useState(false);
   var [fx, cheer] = useCheer(true);
-  // Each step nearer to losing raises it: health falling, food gone, winter near.
-  var heat = !s ? 0 : Math.min(6, (s.health < 75) + (s.health < 50) + (s.health < 25) + (s.food <= 0) + (s.days > 60) + (s.days > 75));
-  var tune = useTune(heat, "trail");
+  // A quiet guitar, not the arcade music; the sounds of the road follow its switch.
+  var tune = useTune(0, "cross", startBard);
+  var [sound, setSound] = useState(function () { try { return localStorage.getItem("gv_trail_sound") !== "0"; } catch (e) { return true; } });
+  useEffect(function () { setMuted(!sound); }, [sound]);
+  var [map, setMap] = useState(null);
+  useEffect(function () { fetch("/geo/russia.json").then(function (r) { return r.json(); }).then(setMap, function () {}); }, []);
+  var [rolling, setRolling] = useState(false);
+  var [mode, setMode] = useState("road");   // road | hunt | ford
+  var timer = useRef(null);
+  useEffect(function () { return function () { clearTimeout(timer.current); }; }, []);
   var say = function (ru, en, small) {
     return (
       <div style={{ margin: "8px 0" }}>
@@ -111,21 +121,54 @@ export default function Trail() {
     setS(u);
   };
   var travel = function () {
+    if (rolling) return;
     var days = 2, step = 360 + Math.floor(Math.random() * 200), stop = nextCity(s.km);
-    var t = Object.assign({}, s, { days: s.days + days, msg: ["Вы едете на восток.", "You travel east."], event: null });
+    var t = Object.assign({}, s, { days: s.days + days, msg: ["Вы едете на восток.", "You travel east."], event: null, river: null });
     t.km = Math.min(stop[0], s.km + step);
     t.food = Math.max(0, s.food - 18);
     if (s.food <= 0) { t.health = cap(s.health - 22); t.msg = ["Нет еды! Все голодны.", "No food! Everyone is hungry."]; }
-    if (t.km === stop[0]) { t.msg = ["Вы приехали в город " + stop[1] + ".", "You have arrived in " + stop[1] + ". " + stop[2]]; if (t.km < END) cheer(true); }
-    else if (Math.random() < 0.6) {
-      var e = EVENTS[Math.floor(Math.random() * EVENTS.length)];
+    var e = null;
+    if (t.km === stop[0]) {
+      t.msg = ["Вы приехали в город " + stop[1] + ".", "You have arrived in " + stop[1] + ". " + stop[2]];
+      if (RIVERS[t.km]) { t.river = RIVERS[t.km]; t.msg = ["Перед вами река " + t.river + ". За ней город " + stop[1] + ".", "The river lies ahead, with " + stop[1] + " beyond it."]; }
+    } else if (Math.random() < 0.6) {
+      e = EVENTS[Math.floor(Math.random() * EVENTS.length)];
       t.event = e;
-      if (!e.picks) { t = Object.assign(apply(t, e), { event: e }); if ((e.health || e.food || 0) < 0) cheer(false); }
+      if (!e.picks) t = Object.assign(apply(t, e), { event: e });
     }
-    after(t);
+    setRolling(true);
+    play("travel");
+    timer.current = setTimeout(function () {
+      setRolling(false);
+      if (e) {
+        if (e.weather === "rain") play("rain"); else if (e.weather === "cold") play("wind");
+        if (/колесо/.test(e.ru)) play("crack");
+        if (e.money > 0) play("coins");
+        if (!e.picks && (e.health || e.food || 0) < 0) cheer(false);
+      }
+      if (t.km === stop[0] && !t.river && t.km < END) cheer(true);
+      after(t);
+    }, 2400);
+  };
+  // However the river was crossed, this is what is found on the far bank.
+  var crossed = function (changes, ru, en) {
+    var city = cityAt(s.km);
+    setMode("road");
+    cheer(true);
+    after(Object.assign(apply(s, changes), { river: null, event: null, msg: [ru + " Вы в городе " + city[1] + ".", en + " You are in " + city[1] + "."] }));
+  };
+  var forded = function (hits) {
+    crossed({ food: -12 * hits, health: -8 * hits, days: 1 }, hits ? "Часть еды уплыла." : "Отличная переправа!", hits ? "Some of the food floated away." : "A fine crossing!");
+  };
+  var hunted = function (got, shots) {
+    setMode("road");
+    if (got) cheer(true);
+    var t = apply(s, { days: 1 });
+    after(Object.assign(t, { food: t.food + got, ammo: s.ammo - shots, event: null, msg: got ? ["Удачная охота! Еда: +" + got + ".", "A good hunt! Food +" + got + "."] : ["Вы вернулись без добычи.", "You came back with nothing."] }));
   };
   var pick = function (p) {
     var bad = p.risk && Math.random() < p.risk;
+    if (p.money < 0) play("coins"); if (bad) play("thud");
     var t = apply(s, bad ? p.lose : { money: p.money, food: p.food, health: p.health, days: p.days, km: p.km });
     t.event = null;
     t.msg = bad ? ["Не повезло!", "Bad luck!"] : ["Всё хорошо.", "All is well."];
@@ -139,7 +182,7 @@ export default function Trail() {
         {say("Сибирский тракт", "The Siberian road")}
         {say("Доберитесь из Москвы во Владивосток до зимы. Кто вы?", "Get from Moscow to Vladivostok before winter. Who are you?", true)}
         {JOBS.map(function (j) {
-          return choice(j.ru, j.en, function () { setS({ job: j, km: 0, days: 0, money: j.money, food: 100, health: 100, event: null, over: "", msg: ["В добрый путь!", "Have a good journey!"] }); });
+          return choice(j.ru, j.en, function () { setS({ job: j, km: 0, days: 0, money: j.money, food: 100, health: 100, ammo: j.hunt > 1 ? 30 : 20, river: null, event: null, over: "", msg: ["В добрый путь!", "Have a good journey!"] }); });
         })}
         {toggle}
         {tune.button}
@@ -155,17 +198,24 @@ export default function Trail() {
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "rgba(0,0,0,.65)", flexWrap: "wrap", gap: 6 }} lang="ru">
         <span>День {s.days}/{WINTER}</span><span>Деньги: {s.money} ₽</span><span>Еда: {s.food}</span><span>Здоровье: {s.health}</span>
       </div>
-      <div style={{ position: "relative", height: 36, margin: "14px 4px 2px" }} aria-hidden="true">
-        <div style={{ position: "absolute", left: 0, right: 0, top: 26, height: 3, background: "#c9b48f" }} />
-        {CITIES.map(function (c) { return <span key={c[1]} style={{ position: "absolute", top: 23, left: (c[0] / END * 100) + "%", width: 9, height: 9, marginLeft: -4, borderRadius: 5, background: c[0] <= s.km ? "#8e1f1f" : "#c9b48f" }} />; })}
-        <span style={{ position: "absolute", top: 0, left: (s.km / END * 100) + "%", marginLeft: -12, fontSize: 22, transform: "scaleX(-1)", transition: "left .8s ease" }}>🐎</span>
+      <style>{KEYFRAMES}</style>
+      <div style={{ marginTop: 10 }}>
+        {mode === "hunt" ? <Hunt ammo={s.ammo} double={s.job.hunt > 1} onDone={hunted} />
+          : mode === "ford" ? <Ford name={s.river} onDone={forded} />
+          : <><Scene rolling={rolling} weather={s.event && s.event.weather} days={s.days} km={s.km} /><RouteMap map={map} cities={CITIES} km={s.km} /></>}
       </div>
-      <div lang="ru" style={{ fontSize: 13 }}>{inCity ? here[1] : "До города " + ahead[1] + ": " + (ahead[0] - s.km) + " км"} · всего {s.km} из {END} км</div>
+      <div lang="ru" style={{ fontSize: 13, marginTop: 6 }}>{inCity ? here[1] : "До города " + ahead[1] + ": " + (ahead[0] - s.km) + " км"} · всего {s.km} из {END} км</div>
       <div role="status">{say(s.msg[0], s.msg[1])}</div>
-      {s.over ? (
+      {mode !== "road" || rolling ? null : s.over ? (
         <div>
           <div lang="ru" style={{ fontSize: 16 }}>Очки: {score}</div>
           {choice("Ещё раз", "Play again", function () { setS(null); })}
+        </div>
+      ) : s.river ? (
+        <div>
+          {choice("Переправиться вброд", "Ford the river (steer past logs and rocks)", function () { setMode("ford"); })}
+          {choice("Паром: 40 ₽, 1 день", "Take the ferry: 40 roubles, one day", function () { play("coins"); play("splash"); crossed({ money: -40, days: 1 }, "Паром перевёз вас.", "The ferry carried you over."); }, s.money < 40)}
+          {s.money < 40 && choice("Ждать на берегу (4 дня)", "Wait on the bank for a free passage", function () { crossed({ days: 4 }, "Рыбаки перевезли вас.", "Fishermen took you across."); })}
         </div>
       ) : s.event && s.event.picks ? (
         <div>
@@ -176,18 +226,15 @@ export default function Trail() {
         <div>
           {s.event && say(s.event.ru, s.event.en)}
           {choice("Ехать дальше", "Travel on", travel)}
+          {choice("Охотиться (патроны: " + s.ammo + ")", "Go hunting (a day)", function () { setMode("hunt"); }, s.ammo < 1)}
           {choice("Отдохнуть (2 дня)", "Rest for two days", function () { after(Object.assign(apply(s, { days: 2, health: 18 }), { event: null, msg: ["Вы отдохнули.", "You are rested."] })); })}
-          {inCity
-            ? choice("Купить еду: +50 за " + price + " ₽", "Buy food: +50 for " + price + " roubles", function () { setS(Object.assign({}, s, { money: s.money - price, food: s.food + 50, event: null, msg: ["Вы купили еду.", "You bought food."] })); }, s.money < price)
-            : choice("Пойти на охоту (1 день)", "Go hunting for a day", function () {
-                var got = Math.floor(Math.random() * 25) * s.job.hunt;
-                cheer(got > 8);
-                after(Object.assign(apply(s, { days: 1 }), { food: Math.max(0, s.food - 6) + got, event: null,
-                  msg: got > 8 ? ["Удачная охота! Еда: +" + got + ".", "A good hunt! Food +" + got + "."] : ["Почти ничего не нашли.", "You found almost nothing."] }));
-              })}
+          {inCity && choice("Купить еду: +50 за " + price + " ₽", "Buy food: +50 for " + price + " roubles", function () { play("coins"); setS(Object.assign({}, s, { money: s.money - price, food: s.food + 50, event: null, msg: ["Вы купили еду.", "You bought food."] })); }, s.money < price)}
+          {inCity && choice("Купить патроны: " + SHOTS + " за 30 ₽", "Buy " + SHOTS + " cartridges for 30 roubles", function () { play("coins"); setS(Object.assign({}, s, { money: s.money - 30, ammo: s.ammo + SHOTS, event: null, msg: ["Вы купили патроны.", "You bought cartridges."] })); }, s.money < 30)}
           {inCity && s.money < price && s.food < 50 && choice("Поработать (3 дня)", "Work for three days", function () { after(Object.assign(apply(s, { days: 3, money: 100 }), { event: null, msg: ["Вы заработали 100 ₽.", "You earned 100 roubles."] })); })}
         </div>
       )}
+      <button style={{ background: "none", border: "1px solid rgba(0,0,0,.2)", borderRadius: 8, padding: "6px 14px", cursor: "pointer", color: "#000", margin: "8px 8px 0", fontSize: 13 }}
+        aria-pressed={sound} onClick={function () { var v = !sound; setSound(v); setMuted(!v); try { localStorage.setItem("gv_trail_sound", v ? "1" : "0"); } catch (e) {} }}>{sound ? "🔊 Sounds: on" : "🔇 Sounds: off"}</button>
       {toggle}
       {tune.button}
     </div>

@@ -28573,6 +28573,7 @@ quizMode ? (
                       ["blaster", "Star blaster", "Sums in Russian: shoot the falling rock with the right answer."],
                       ["trail", "Сибирский тракт", "Cross Russia from Moscow to Vladivostok before winter."],
                       ["geo", "Города России", "Name the major cities on the map of Russia."],
+                      ["world", "Страны мира", "Name the countries on a map of the world."],
                       ["colours", "Colors", "Name the color in Russian."],
                       ["numbers", "Numbers by ear", "Hear a number in Russian and type it in digits, from twenty up to a million."],
                       ["munch", "Числоед", "A maths game in Russian: eat the numbers that fit the rule and keep away from the cat."],

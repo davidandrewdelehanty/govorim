@@ -6,7 +6,7 @@ export var MEASURE = {
   hang: "words solved in a visit", scramble: "words solved in a visit", wordle: "words solved in a visit", cross: "puzzles solved in a visit",
   chain: "words in one chain", numbers: "right answers in a row", colours: "right answers in a row",
   durak: "hands won in a visit", ochko: "hands won in a visit",
-  munch: "points", blaster: "points", trail: "points", geo: "points",
+  munch: "points", blaster: "points", trail: "points", geo: "points", world: "points",
 };
 
 export default function Board({ game, onDone }) {
