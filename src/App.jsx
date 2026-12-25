@@ -1536,7 +1536,8 @@ function ChapterVideo(props) {
     try { return localStorage.getItem("gv_follow") === "1"; } catch (e) { return false; }
   });
   var holdUntil = useRef(0);
-  var canFollow = !!(props.marks && Object.keys(props.marks).length);
+  var hasMarks = !!(props.marks && Object.keys(props.marks).length);
+  var canFollow = hasMarks || !!props.glide;
   // The reader scrolling or tapping the page takes it back for a few seconds.
   useEffect(function() {
     if (!follow || !canFollow) return;
@@ -1550,9 +1551,13 @@ function ChapterVideo(props) {
   }, [follow, canFollow]);
   useEffect(function() {
     if (!follow || !canFollow || !playing || Date.now() < holdUntil.current) return;
-    var btns = Array.prototype.filter.call(document.querySelectorAll(".pjump[data-sec]"),
-      function(el){ return el.getClientRects().length > 0; });
-    if (!btns.length) return;
+    var shownEls = function(q) {
+      return Array.prototype.filter.call(document.querySelectorAll(q),
+        function(el){ return el.getClientRects().length > 0; });
+    };
+    var btns = hasMarks ? shownEls(".pjump[data-sec]") : [];
+    var anchor, y;
+    if (btns.length) {
     var at = -1, lastPi = -1;
     for (var i = 0; i < btns.length; i++) {
       if (Number(btns[i].dataset.sec) <= pos) at = i;
@@ -1564,19 +1569,34 @@ function ChapterVideo(props) {
     if (later.length && pos >= Math.min.apply(null, later)) { if (props.onPastPage) props.onPastPage(); return; }
     if (at < 0) return;
     var cur = btns[at], next = btns[at + 1];
-    var y = cur.getBoundingClientRect().top;
+    anchor = cur;
+    y = cur.getBoundingClientRect().top;
     if (next) {
       var t0 = Number(cur.dataset.sec), t1 = Number(next.dataset.sec);
       if (t1 > t0) y += (next.getBoundingClientRect().top - y) * Math.min(1, (pos - t0) / (t1 - t0));
     }
-    var box = cur.parentElement;
+    } else {
+      // No jump points here: glide at the recording's own pace, the share of it
+      // played being the share of the chapter passed.
+      var whole = ((end || total || 0) - start) || 0;
+      if (!props.glide || whole <= 0) return;
+      var done = Math.min(1, Math.max(0, (pos - start) / whole)) * Math.max(1, props.glide.pages);
+      if (done >= props.glide.page + 1) { if (props.onPastPage) props.onPastPage(); return; }
+      var paras = shownEls('p[id^="sp"]');
+      if (!paras.length) return;
+      var first = paras[0].getBoundingClientRect().top;
+      var last = paras[paras.length - 1].getBoundingClientRect().bottom;
+      anchor = paras[0];
+      y = first + (last - first) * Math.max(0, done - props.glide.page);
+    }
+    var box = anchor.parentElement;
     while (box && box !== document.body &&
            !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
     if (box === document.body) box = null;
     var top = box ? Math.max(0, box.getBoundingClientRect().top) : 0;
     var bottom = box ? Math.min(window.innerHeight, box.getBoundingClientRect().bottom) : window.innerHeight;
     // On a phone the player is pinned over the top of the text.
-    var px = cur.parentElement.getBoundingClientRect();
+    var px = anchor.parentElement.getBoundingClientRect();
     Array.prototype.forEach.call(document.querySelectorAll(".chvid-dock .chvid, .chvid-dock .chvid-scrub"), function(el){
       var r = el.getBoundingClientRect();
       if (r.height && r.left < px.right && r.right > px.left && r.bottom > top && r.bottom < bottom * 0.75) top = r.bottom;
@@ -1584,7 +1604,7 @@ function ChapterVideo(props) {
     var delta = y - (top + (bottom - top) * 0.3);
     if (Math.abs(delta) < 8) return;
     try { (box || window).scrollBy({ top: delta, behavior: "smooth" }); } catch (e) {}
-  }, [pos, playing, follow, canFollow]);
+  }, [pos, playing, follow, canFollow, hasMarks, props.glide && props.glide.page]);
 
   return (
     <>
@@ -27619,6 +27639,8 @@ quizMode ? (
                                 start={ev.start}
                                 end={ev.end}
                                 ctrl={ytCtrlRef}
+                                glide={{ page: pidx, pages: totalPages }}
+                                onPastPage={function(){ if (pidx < totalPages - 1) setPidx(pidx + 1); }}
                                 book={(bookMeta.enTitle || bookMeta.title || "") + " (English)"}
                                 title={(bookMeta.enTitle || bookMeta.title || "Video") + " — English"} />
                             </div>
@@ -27634,6 +27656,7 @@ quizMode ? (
                               end={curChapter.youtubeEnd}
                               ctrl={ytCtrlRef}
                               marks={paraSync}
+                              glide={{ page: pidx, pages: totalPages }}
                               onPastPage={function(){ if (pidx < totalPages - 1) setPidx(pidx + 1); }}
                               book={bookMeta.title || ""}
                               title={curChapter.heading || bookMeta.title || "Video"} />
