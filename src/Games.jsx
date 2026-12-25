@@ -2,6 +2,7 @@
 // games draw on the reader's own saved words, and the numbers are made on the spot.
 import { useEffect, useRef, useState } from "react";
 import Crossword from "./Crossword.jsx";
+import { startTension } from "./chiptune.js";
 import Muncher from "./Muncher.jsx";
 
 var ABC = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя".split("");
@@ -58,7 +59,22 @@ function Hangman({ words }) {
   var won = word.ru.split("").every(has);
   var lost = missed.length >= LIVES;
   var over = won || lost;
-  var guess = function (ch) { if (!over && tried.indexOf(ch) === -1) setTried(tried.concat(ch)); };
+  // Suspense music from the first guess until the round ends.
+  var [music, setMusic] = useState(function () { try { return localStorage.getItem("gv_hang_music") !== "0"; } catch (e) { return true; } });
+  var tune = useRef(null);
+  var hush = function () { if (tune.current) { tune.current.stop(); tune.current = null; } };
+  // Called from the tap itself: phones allow no sound otherwise.
+  var play = function () { if (!tune.current) tune.current = startTension(); };
+  useEffect(function () { return hush; }, []);
+  useEffect(function () {
+    if (over || !music) hush();
+    else if (tune.current) tune.current.level(missed.length);
+  }, [missed.length, over, music]);
+  var guess = function (ch) {
+    if (over || tried.indexOf(ch) !== -1) return;
+    if (music) play();
+    setTried(tried.concat(ch));
+  };
 
   useEffect(function () {
     var key = function (e) { var k = String(e.key).toLowerCase(); if (ABC.indexOf(k) !== -1) guess(k); };
@@ -91,8 +107,13 @@ function Hangman({ words }) {
       <div style={{ fontSize: 16, maxWidth: 420 }}><b>Definition:</b> {word.en}
         {word.def && <div lang="ru" style={{ fontSize: 14, color: "rgba(0,0,0,.6)", marginTop: 4 }}>{word.def}</div>}
       </div>
-      <div lang="ru" style={{ fontSize: 28, letterSpacing: 4, wordBreak: "break-all" }}>
-        {word.ru.split("").map(function (c) { return has(c) || lost ? c : "_"; }).join(" ")}
+      {/* One line whatever the length: the letters share the width and shrink together. */}
+      <div lang="ru" style={{ display: "flex", justifyContent: "center", gap: 3, width: "100%",
+        fontSize: "min(28px, calc((100vw - 64px) / " + word.ru.length + "))" }}>
+        {word.ru.split("").map(function (c, i) {
+          return <span key={i} style={{ flex: "1 1 0", minWidth: 0, maxWidth: "1.1em", lineHeight: 1.3, borderBottom: "2px solid #2a1f14" }}>
+            {has(c) || lost ? c : "\u00a0"}</span>;
+        })}
       </div>
       {over ? (
         <>
@@ -108,6 +129,12 @@ function Hangman({ words }) {
           })}
         </div>
       )}
+      <button style={wide} aria-pressed={music}
+        onClick={function () {
+          var on = !music; setMusic(on);
+          if (on && !over) { play(); tune.current.level(missed.length); }
+          try { localStorage.setItem("gv_hang_music", on ? "1" : "0"); } catch (e) {}
+        }}>{music ? "♪ Music: on" : "♪ Music: off"}</button>
     </div>
   );
 }

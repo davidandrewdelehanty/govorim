@@ -106,11 +106,18 @@ export default function Muncher() {
   // Music starts on the first tap (phones allow no sound before one).
   var [music, setMusic] = useState(function () { try { return localStorage.getItem("gv_munch_music") !== "0"; } catch (e) { return true; } });
   var stop = useRef(null);
+  // Tension: how near the cat is, the lives already lost, and the level.
+  var away = Math.abs(g.cat % COLS - g.at % COLS) + Math.abs(Math.floor(g.cat / COLS) - Math.floor(g.at / COLS));
+  var heat = Math.max(0, 4 - away) + (3 - Math.max(g.lives, 0)) + Math.min(2, (g.level - 1) * 0.5);
   var tune = function (on) {
-    if (on && !stop.current) stop.current = startTune();
-    if (!on && stop.current) { stop.current(); stop.current = null; }
+    if (on && !stop.current) { stop.current = startTune(); stop.current.level(heat); }
+    if (!on && stop.current) { stop.current.stop(); stop.current = null; }
   };
   useEffect(function () { return function () { tune(false); }; }, []);
+  useEffect(function () {
+    if (over || g.done) tune(false);
+    else if (stop.current) stop.current.level(heat);
+  }, [heat, over, g.done]);
   var move = useCallback(function (to) {
     setG(function (s) { return s.done || s.lives < 1 ? s : caught(Object.assign({}, s, { at: to })); });
   }, []);
@@ -147,7 +154,7 @@ export default function Muncher() {
   var action = { fontFamily: "'Literata',serif", fontSize: 18, padding: "12px 34px", borderRadius: 10, cursor: "pointer",
     border: "1px solid #2a1f14", background: "#2a1f14", color: "#fff" };
   return (
-    <div lang="ru" onClick={function () { tune(music); }} style={{ maxWidth: 420, margin: "0 auto", padding: "14px 10px", textAlign: "center" }}>
+    <div lang="ru" onClick={function () { tune(music && !over && !g.done); }} style={{ maxWidth: 420, margin: "0 auto", padding: "14px 10px", textAlign: "center" }}>
       <div style={{ fontSize: 13, color: "rgba(0,0,0,.6)", display: "flex", justifyContent: "space-between" }}>
         <span>Уровень: {g.level}</span><span>Очки: {g.score}</span><span aria-label={"Жизни: " + Math.max(g.lives, 0)}>{"❤".repeat(Math.max(g.lives, 0)) || "—"}</span>
       </div>

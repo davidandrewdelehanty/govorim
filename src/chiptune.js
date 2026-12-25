@@ -5,10 +5,11 @@ var LEAD = [3, 7, 10, 15, 10, 7, 3, null, 5, 8, 12, 17, 12, 8, 5, null, 7, 10, 1
 var BASS = [-21, -9, -19, -7, -17, -5, -14, -16];
 var STEP = 0.15;
 
+// level(n), n from 0 (calm) to 6: faster, higher, then a ticking and a siren.
 export function startTune() {
   var AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return function () {};
-  var ctx = new AC(), i = 0, next = ctx.currentTime + 0.05;
+  if (!AC) return { level: function () {}, stop: function () {} };
+  var ctx = new AC(), i = 0, heat = 0, next = ctx.currentTime + 0.05;
   if (ctx.state === "suspended") ctx.resume();
   var note = function (freq, when, len, type, vol) {
     var o = ctx.createOscillator(), g = ctx.createGain();
@@ -20,11 +21,63 @@ export function startTune() {
   };
   var timer = setInterval(function () {
     while (next < ctx.currentTime + 0.2) {
+      var step = STEP * (1 - heat * 0.075), up = Math.floor(heat);
       var l = LEAD[i % LEAD.length];
-      if (l !== null) note(F(l), next, STEP * 0.9, "square", 0.035);
-      if (i % 2 === 0) note(F(BASS[Math.floor(i / 4) % BASS.length] + (i % 4 ? 12 : 0)), next, STEP * 1.6, "triangle", 0.11);
-      next += STEP; i++;
+      if (l !== null) note(F(l + up), next, step * 0.9, "square", 0.035);
+      if (i % 2 === 0) note(F(BASS[Math.floor(i / 4) % BASS.length] + up + (i % 4 ? 12 : 0)), next, step * 1.6, "triangle", 0.11);
+      if (heat >= 3) note(F(27 + up), next, 0.03, "square", i % 2 ? 0.012 : 0.022);
+      if (heat >= 5 && i % 8 === 0) { note(F(15 + up), next, step * 3, "sawtooth", 0.02); note(F(14 + up), next + step * 4, step * 3, "sawtooth", 0.02); }
+      next += step; i++;
     }
   }, 50);
-  return function () { clearInterval(timer); try { ctx.close(); } catch (e) {} };
+  return {
+    level: function (n) { heat = Math.max(0, Math.min(6, n)); },
+    stop: function () { clearInterval(timer); try { ctx.close(); } catch (e) {} }
+  };
+}
+
+// Hangman's suspense: a low drone and a heartbeat that quickens and climbs with
+// each miss, a ticking that joins halfway, and a sour stab on the miss itself.
+export function startTension() {
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return { level: function () {}, stop: function () {} };
+  var ctx = new AC(), misses = 0, beat = 0, next = ctx.currentTime + 0.05;
+  if (ctx.state === "suspended") ctx.resume();
+  var note = function (freq, when, len, type, vol) {
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.001, when);
+    g.gain.exponentialRampToValueAtTime(vol, when + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, when + len);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(when); o.stop(when + len);
+  };
+  var timer = setInterval(function () {
+    while (next < ctx.currentTime + 0.2) {
+      var gap = 0.95 - misses * 0.11;                 // seconds between heartbeats
+      var low = F(-24 + misses);                      // a semitone higher per miss
+      note(low, next, 0.22, "triangle", 0.22);
+      note(low, next + gap * 0.28, 0.18, "triangle", 0.14);
+      if (beat % 2 === 0) {
+        note(F(-12 + misses), next, gap * 2, "sawtooth", 0.015 + misses * 0.004);
+        if (misses >= 2) note(F(-6 + misses), next, gap * 2, "sawtooth", 0.01 + misses * 0.003);
+      }
+      if (misses >= 3) {
+        note(F(15 + misses), next + gap * 0.5, 0.05, "square", 0.02);
+        note(F(14 + misses), next + gap * 0.75, 0.05, "square", 0.02);
+      }
+      next += gap; beat++;
+    }
+  }, 50);
+  return {
+    level: function (n) {
+      if (n > misses) {
+        var t = ctx.currentTime + 0.01;
+        note(F(-5 + n), t, 0.45, "sawtooth", 0.07);
+        note(F(1 + n), t, 0.45, "square", 0.04);
+      }
+      misses = n;
+    },
+    stop: function () { clearInterval(timer); try { ctx.close(); } catch (e) {} }
+  };
 }
