@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Crossword from "./Crossword.jsx";
 import Trail from "./Trail.jsx";
+import Geo from "./Geo.jsx";
 import { startTension } from "./chiptune.js";
 import { Cheer, useCheer, useTune } from "./fx.jsx";
 import { Wordle, Chain } from "./WordGames.jsx";
@@ -379,7 +380,7 @@ function Colours({ recordings, duck }) {
   );
 }
 
-export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", cross: "Crossword", colours: "Colors", munch: "Числоед", wordle: "Пять букв", chain: "Word chains", blaster: "Star blaster", durak: "Дурак", ochko: "Очко", trail: "Сибирский тракт" };
+export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", cross: "Crossword", colours: "Colors", munch: "Числоед", wordle: "Пять букв", chain: "Word chains", blaster: "Star blaster", durak: "Дурак", ochko: "Очко", trail: "Сибирский тракт", geo: "Города России" };
 
 // How common a word must be to turn up in a word game, chosen game by game.
 var TOPS = [500, 1000, 2000, 3000, 4000, 5000];
@@ -393,8 +394,8 @@ var savedTop = function (game) {
 
 export default function Games({ game, vocab, within, recordings, onBack }) {
   var usesWords = ["hang", "cross", "scramble", "wordle", "chain"].indexOf(game) !== -1;
-  // Hangman, Числоед, the blaster and the trail bring their own music.
-  var ownMusic = game === "hang" || game === "munch" || game === "blaster" || game === "trail";
+  // Hangman, Числоед, the blaster, the trail and the map bring their own music.
+  var ownMusic = game === "hang" || game === "munch" || game === "blaster" || game === "trail" || game === "geo";
   var tune = useTune(0);
   var [top, setTop] = useState(function () { return savedTop(game); });
   // [rank, word, meaning] for the commonest words, fetched once per visit.
@@ -448,6 +449,7 @@ export default function Games({ game, vocab, within, recordings, onBack }) {
         : game === "durak" ? <Durak />
         : game === "ochko" ? <Ochko />
         : game === "trail" ? <Trail />
+        : game === "geo" ? <Geo />
         : !ready ? <div style={col}>Loading the word list…</div>
         : !words.length ? <div style={col}>The word list didn't load. Check your connection and open the game again.</div>
         : game === "cross" ? <Crossword key={top} words={words} />
