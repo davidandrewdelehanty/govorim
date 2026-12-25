@@ -52,7 +52,6 @@ var BADGE_MILESTONES = [
   { id: "learned", ru: "Слов выучено",         en: "words learned and retired", tiers: [10, 50, 100, 250, 500, 1000] },
   { id: "saved",   ru: "Слов сохранено",       en: "words saved to your vocabulary", tiers: [25, 100, 250, 500, 1000] },
   { id: "drills",  ru: "Верных падежей",       en: "right answers in case drills", tiers: [10, 50, 100, 250, 500, 1000] },
-  { id: "songs",   ru: "Песен прослушано",     en: "different songs listened to", tiers: [1, 10, 25, 50, 100] },
 ];
 // Several works by one author: only offered where the author wrote that many.
 var BADGE_AUTHOR_TIERS = [3, 10, 25, 50, 100];

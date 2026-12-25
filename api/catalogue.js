@@ -76,7 +76,7 @@ export default function handler(req, res) {
   for (const entry of list) {
     // The site is for learners of Russian: books in English are not listed.
     // (A Russian book's English column is part of that book, not an entry.)
-    if (entry && entry.lang === "en") continue;
+    if (entry && (entry.lang === "en" || entry.category === "Song Lyrics")) continue;
     if (entry && entry.restricted) {
       // Restricted books are admin-only on the private site and simply do not
       // exist on the public one.

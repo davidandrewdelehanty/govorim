@@ -239,6 +239,13 @@ if (fs.existsSync(privateMusic)) {
   if (!DRY) fs.rmSync(privateMusic, { force: true });
 }
 
+// ---- songs are no longer part of the site -----------------------------------
+const musicDir = path.join(DIST, "music");
+if (fs.existsSync(musicDir)) {
+  if (!DRY) fs.rmSync(musicDir, { recursive: true, force: true });
+  removed.push("../music/");
+}
+
 // ---- report ---------------------------------------------------------------
 const dirsRemoved = removed.filter((r) => r.endsWith("/"));
 console.log("[prune] kept    " + kept.length + " files");

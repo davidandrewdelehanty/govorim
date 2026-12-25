@@ -5702,13 +5702,6 @@ export default function App() {
       .catch(function(){});
     return function(){ cancelled = true; };
   }, [musicData, musicWanted]);
-  // The library's Music shelf, from anywhere.
-  var openMusicShelf = function() {
-    setMusicWanted(true);
-    setMode("read"); setStarted(false); setLview("read"); stopTTS();
-    setLibAuthor(""); setLibCat("__music__");
-    setTab("chat");
-  };
   // Lyrics rendering: every Russian word clickable for a definition, line
   // breaks preserved, stanzas separated by wider gaps.
   var renderLyrics = function(text, lyricWhere) {
@@ -22277,8 +22270,6 @@ quizMode ? (
                 var finished = Object.keys(finishedMap || {}).filter(function(k){
                   return finishedMap[k] && !finishedMap[k].removed;
                 });
-                var songKeys = Object.keys(songsRead || {});
-                var plays = songKeys.reduce(function(n, k){ return n + ((songsRead[k] || {}).n || 0); }, 0);
                 var dr = drills || {};
                 // The fuller record: periods, best day, what is being read and
                 // what is done, where the words come from, the board standing.
@@ -22651,18 +22642,13 @@ quizMode ? (
                     </details>
 
                     <details className="acct-sec acct-fold">
-                      <summary className="acct-h">Music and case drills</summary>
+                      <summary className="acct-h">Case drills</summary>
                       <div className="acct-stats">
-                        {tile(songKeys.length, "songs opened")}
-                        {tile(plays, "times played")}
                         {tile(dr.runs || 0, "case drills finished")}
                         {tile(dr.questions ? Math.round(((dr.correct || 0) / dr.questions) * 100) + "%" : "—",
                               "of " + (dr.questions || 0) + " answers right")}
                       </div>
                     </details>
-                    <div className="acct-note" style={{textAlign:"center"}}>
-                      Songs and case drills have been recorded since September 2026.
-                    </div>
                   </>
                 );
               })()}
@@ -23563,9 +23549,6 @@ quizMode ? (
                     <>
                       <div className="admd-tabs">
                         <button className="admd-tab on">Books</button>
-                        <button className="admd-tab" onClick={function(){ setMusicWanted(true); setAdminBookTab("songs"); }}>
-                          Music <span className="n">{totalPlays}</span>
-                        </button>
                       </div>
                       {/* The three figures worth having before the sheet: how
                           far the library reaches, how much of it is untouched,
@@ -24665,11 +24648,9 @@ quizMode ? (
                   }
                   // The ranking is one cached request and most visits never
                   // ask for it, so it is fetched when somebody opens the tab
-                  // rather than on every page load. The music list comes too:
-                  // the song rows are keyed by video id and need names.
+                  // rather than on every page load.
                   if (t === "ranked") {
                     if (!libReads) loadLibReads();
-                    setMusicWanted(true);
                     stopTTS();
                   }
                   if (t === "leaders") { loadBoards(); stopTTS(); }
@@ -25894,10 +25875,10 @@ quizMode ? (
                         // "Works" is kept only as a legacy fallback so a book that still carries
                         // the old category (an older upload, a hand-edited entry) keeps rendering
                         // instead of vanishing into "Other".
-                        var CATEGORIES = ["Novels", "Novellas", "Short Stories", "Plays", "Translations", "Philosophy", "Fairytales", "Poetry", "Song Lyrics", "Religious Texts", "Theatrical Performances", "Speeches", "Speeches by Soviet Leaders", "Works", "History", "Modern Russian", "Soviet Textbooks", "Texts Without English"];
+                        var CATEGORIES = ["Novels", "Novellas", "Short Stories", "Plays", "Translations", "Philosophy", "Fairytales", "Poetry", "Religious Texts", "Theatrical Performances", "Speeches", "Speeches by Soviet Leaders", "Works", "History", "Modern Russian", "Soviet Textbooks", "Texts Without English"];
                         // Render order: "Texts Without English" sits at the very bottom,
                         // after the catch-all "Other" bucket.
-                        var ORDER = ["Novels", "Novellas", "Short Stories", "Plays", "Translations", "Philosophy", "Fairytales", "Poetry", "Song Lyrics", "Religious Texts", "Theatrical Performances", "Speeches", "Speeches by Soviet Leaders", "Works", "History", "Modern Russian", "Soviet Textbooks", "Other", "Texts Without English"];
+                        var ORDER = ["Novels", "Novellas", "Short Stories", "Plays", "Translations", "Philosophy", "Fairytales", "Poetry", "Religious Texts", "Theatrical Performances", "Speeches", "Speeches by Soviet Leaders", "Works", "History", "Modern Russian", "Soviet Textbooks", "Other", "Texts Without English"];
                         var normalize = function(cat) {
                           // Singular legacy spellings written by older uploads.
                           if (cat === "Novel") return "Novels";
@@ -26019,7 +26000,7 @@ quizMode ? (
                         var authorView = !searching && !!libAuthor;
                         var inAuthors  = !searching && !libAuthor && libCat === "__authors__";
                         // The Music shelf: the songs, which are not books.
-                        var inMusic    = !searching && !libAuthor && libCat === "__music__" && targetLang !== "en";
+                        var inMusic    = false;   // the songs feature has been removed
                         var songCount  = (musicData || []).reduce(function(n, ar){ return n + ((ar.songs || []).length); }, 0);
                         // A search opens every shelf, because the answer could be on
                         // any of them. Picking a length is the same kind of question —
@@ -26062,15 +26043,6 @@ quizMode ? (
                                   onClick={function(){ setLibCat(libCat === "__authors__" ? "" : "__authors__"); }}>
                                   <span>Authors</span>
                                   <span className="n">{authorList.length}</span>
-                                </button>
-                              )}
-                              {!authorView && targetLang !== "en" && (
-                                <button type="button"
-                                  className={"lib-cat-chip" + (inMusic ? " on" : "")}
-                                  aria-pressed={inMusic}
-                                  onClick={function(){ setMusicWanted(true); setLibCat(libCat === "__music__" ? "" : "__music__"); }}>
-                                  <span>Music</span>
-                                  {songCount > 0 && <span className="n">{songCount}</span>}
                                 </button>
                               )}
                               {!authorView && shelves.map(function(c){
