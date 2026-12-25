@@ -6169,6 +6169,18 @@ export default function App() {
   var [bmMenu, setBmMenu] = useState(null);   // {x, y, off, here} | null
   // A textbook illustration opened full size: {src, cap} | null.
   var [figZoom, setFigZoom] = useState(null);
+  // Footnotes for the chapter on screen, keyed by paragraph index like the
+  // jump points, and the one opened: {word, notes} | null. Fetched by
+  // convention from /books/notes/<book>/<chapter>.json (tools/onegin_notes.py);
+  // a 404 just means the chapter has none.
+  var [footnotes, setFootnotes] = useState(null);
+  var [fnOpen, setFnOpen] = useState(null);
+  useEffect(function() {
+    if (!fnOpen) return;
+    var esc = function(e){ if (e.key === "Escape") setFnOpen(null); };
+    window.addEventListener("keydown", esc);
+    return function(){ window.removeEventListener("keydown", esc); };
+  }, [fnOpen]);
   useEffect(function() {
     if (!bmMenu) return;
     var close = function(){ setBmMenu(null); };
@@ -9197,6 +9209,19 @@ export default function App() {
       .catch(function(){});
     return function(){ cancelled = true; };
   }, [bookMeta && bookMeta.filename, bookMeta && bookMeta.own, ownSync, cidx, curChapter && curChapter.youtubeId]);
+
+  useEffect(function() {
+    setFootnotes(null); setFnOpen(null);
+    if (!(bookMeta && bookMeta.filename) || bookMeta.own) return;
+    var base = String(bookMeta.filename).split("/").pop().replace(/\.[^.]+$/, "");
+    var nn = String(cidx); if (nn.length < 2) nn = "0" + nn;
+    var cancelled = false;
+    fetch("/books/notes/" + base + "/" + nn + ".json")
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(m){ if (!cancelled && m && typeof m === "object") setFootnotes(m); })
+      .catch(function(){});
+    return function(){ cancelled = true; };
+  }, [bookMeta && bookMeta.filename, bookMeta && bookMeta.own, cidx]);
 
   // Dual-language Bible: load the English (WEB) verses for the current chapter,
   // keyed by the same book-chapter as the audio so they line up 1:1 with the
@@ -16263,7 +16288,7 @@ export default function App() {
                 return elems;
               }
               // Regular paragraph rendering.
-              return para.map(function(tk, i) {
+              var drawn = para.map(function(tk, i) {
                 var hl = tk.isRu && tk.start === activeStart;
                 if (tk.isRu) {
                   var clickReg = noAIMode
@@ -16301,6 +16326,23 @@ export default function App() {
                 }
                 return <span key={i}>{tk.text.replace(/\n/g, " ")}</span>;
               });
+              // Footnote marks, each after the token that ends its word. The
+              // mark is drawn by CSS, so it adds no characters to the page's
+              // text and word offsets, highlights and copying are unaffected.
+              var marks = footnotes && footnotes[String(entry.chIdx)];
+              if (!marks || !para.length) return drawn;
+              var base = para[0].start, out = drawn.slice();
+              marks.slice().sort(function(a, b){ return b.at - a.at; }).forEach(function(m) {
+                var j = para.findIndex(function(tk){ return tk.end - base >= m.at; });
+                if (j < 0) j = para.length - 1;
+                var word = para.map(function(tk){ return tk.text; }).join("").slice(0, m.at);
+                out.splice(j + 1, 0, (
+                  <button key={"fn" + m.at} type="button" className="fnmark" data-annot-keep=""
+                    aria-label="Footnote" title="Footnote"
+                    onClick={function(e){ e.stopPropagation(); setFnOpen({ line: word, notes: m.notes }); }} />
+                ));
+              });
+              return out;
             })();
         // Dual-language: one grid row per paragraph — RU cell in the left
         // column, EN cell in the right — so the two columns stay vertically
@@ -17813,6 +17855,24 @@ quizMode ? (
           opacity:.35;transition:opacity .15s,background .15s}
         .pjump:hover{opacity:1;background:rgba(42,31,20,.25)}
         @media(hover:none){.pjump{opacity:.55}}
+        /* A footnote mark after a word, and the card it opens. */
+        .fnmark{background:none;border:none;padding:0 5px 0 2px;margin:0;cursor:pointer;
+          vertical-align:super;line-height:0;font-size:.8em;color:#8a3b1f}
+        .fnmark::after{content:"†"}
+        .fn-back{position:fixed;inset:0;z-index:130;background:rgba(42,31,20,.35);
+          display:flex;align-items:center;justify-content:center;padding:18px}
+        .fn-card{position:relative;background:#fbf8f2;color:#000;border-radius:12px;
+          border:1px solid rgba(42,31,20,.45);max-width:520px;width:100%;max-height:75vh;
+          overflow-y:auto;padding:20px 22px;font-family:'Literata',serif;
+          font-size:16px;line-height:1.55;text-align:left}
+        .fn-card p{margin:2px 0 14px;white-space:pre-line;text-indent:0}
+        .fn-x{position:absolute;top:6px;right:8px;background:none;border:none;
+          font-size:24px;line-height:1;cursor:pointer;color:#5d4a2e;padding:6px}
+        .fn-line{font-style:italic;color:#5d4a2e;margin:0 34px 14px 0}
+        .fn-by{font-family:var(--sans);font-size:10.5px;letter-spacing:.14em;
+          text-transform:uppercase;color:rgba(42,31,20,.6)}
+        .fn-src{font-size:12px;color:rgba(42,31,20,.6)}
+        .fn-src a{color:inherit}
         /* The bookmark pin. One per book; faint on every paragraph, solid on
            the one that holds it. */
         .pbm{float:left;margin:2px 8px 0 -2px;width:22px;height:22px;padding:0;
@@ -27492,6 +27552,31 @@ quizMode ? (
                             </figure>
                             <button type="button" className="tb-zoom-x" aria-label="Close"
                               onClick={function(e){ e.stopPropagation(); setFigZoom(null); }}>×</button>
+                          </div>
+                        )}
+                        {fnOpen && (
+                          <div className="fn-back" onClick={function(){ setFnOpen(null); }}>
+                            <div className="fn-card" role="dialog" aria-label="Footnote" lang="ru"
+                                 onClick={function(e){ e.stopPropagation(); }}>
+                              <button type="button" className="fn-x" aria-label="Close"
+                                onClick={function(){ setFnOpen(null); }}>×</button>
+                              <div className="fn-line">{fnOpen.line}</div>
+                              {fnOpen.notes.map(function(n, i) {
+                                return (
+                                  <div key={i} className="fn-note">
+                                    <div className="fn-by">{n.by === "pushkin" ? "Примечание Пушкина " + n.n : "Примечание редакции"}</div>
+                                    <p>{n.text}</p>
+                                    {(n.gloss || []).map(function(g, k) {
+                                      return <Fragment key={k}><div className="fn-by">Примечание редакции</div><p>{g}</p></Fragment>;
+                                    })}
+                                  </div>
+                                );
+                              })}
+                              <div className="fn-src">
+                                <a href="https://ru.wikisource.org/wiki/Евгений_Онегин_(Пушкин)/ПСС_1977_(СО)" target="_blank" rel="noreferrer">
+                                  Викитека, ПСС 1977</a> · CC BY-SA
+                              </div>
+                            </div>
                           </div>
                         )}
                         {bmMenu && (
