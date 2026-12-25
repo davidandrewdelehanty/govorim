@@ -1947,6 +1947,19 @@ function chapterParagraphs(text) {
 // rule, rather than by splitting on a literal blank line — an offset that
 // drifts by one puts every divider in the wrong place.
 var ACT_HEAD_RE = /^\s*(действие|акт)(?![а-яё])/i;
+// Where a book's reading ends: the last chapter that is not back matter.
+// Appendices, notes, indexes and variant drafts printed after the text are
+// there to be consulted; finishing (and its badges) must not wait on them.
+// Only a run at the very END is skipped, matched on how the heading begins, so
+// an «Эпилог», Dracula's «Послесловие» or «Приложение» inside a title stays
+// part of the book.
+var BACK_MATTER = /^[\s<«\[*]*(?:(?:part\s+\w+\.\s*)?(?:the\s+)?appendi(?:x|ces)|приложени[ея]|примечани[яе]|комментари[ий]|сноски|алфавитный указатель|указател[ьи]|библиографи|словарь|объяснительн(?:ые|ое) (?:примечани|прибавлени)|другие редакции|вариант|послесловие к [а-яё ]*изданию|notes\b|footnotes|endnotes|glossary|bibliography|index\b)/i;
+function lastStoryChapter(chs) {
+  var i = (chs ? chs.length : 0) - 1;
+  while (i > 0 && String((chs[i] && chs[i].heading) || "").split(" — ").some(function(part) { return BACK_MATTER.test(part); })) i--;
+  return Math.max(i, 0);
+}
+
 function mergePlayActs(chs) {
   var acts = 0, gi;
   for (gi = 0; gi < chs.length; gi++) if (ACT_HEAD_RE.test(String(chs[gi].heading || ""))) acts++;
@@ -7507,7 +7520,8 @@ export default function App() {
         // There is no page turn after the last chapter, so finishing the book
         // is what counts the tail of it.
         if (k === bookKey(bookMeta) && chapters.length) {
-          var lastIdx = chapters.length - 1;
+          // An appendix is credited only if the reader is actually in it.
+          var lastIdx = Math.max(lastStoryChapter(chapters), cidx);
           advanceReadMark(lastIdx, String((chapters[lastIdx] && chapters[lastIdx].text) || "").length, true);
         }
       }
@@ -8519,7 +8533,7 @@ export default function App() {
         (((window.innerHeight || 0) + (window.pageYOffset || 0)) >=
          ((docEl && docEl.scrollHeight ? docEl.scrollHeight : 0) - 120));
       if (bk && nearBottom && !endDone.current[bk] &&
-          cidx >= chapters.length - 1 && pidx >= pageCountRef.current - 1 &&
+          cidx >= lastStoryChapter(chapters) && pidx >= pageCountRef.current - 1 &&
           !isNaN(lastStart) && deepest >= lastStart && !isFinished(bookMeta)) {
         endDone.current[bk] = 1;
         toggleFinished(bookMeta);
@@ -27783,7 +27797,7 @@ quizMode ? (
                           //   · the ordinary case: last chapter, last page.
                           var mergedNow = !!(mergedCh && mergedCh.merged);
                           var atEnd = mergedNow ||
-                            (cidx === chapters.length - 1 && pidx >= totalPages - 1);
+                            (cidx >= lastStoryChapter(chapters) && pidx >= totalPages - 1);
                           if (!atEnd && justRead !== bookKey(bookMeta)) return null;
                           var bk = bookKey(bookMeta);
                           var looked = Object.keys(lookedMap[bk] || {}).length;
