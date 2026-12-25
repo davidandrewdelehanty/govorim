@@ -8,6 +8,7 @@ import { isCommonWord, dropCommonWords } from "./commonWords.js";
 import { review as srsReview, isLearned, dueWords, weakestWords, recallNow,
   LEARN_STEPS_MIN, RELEARN_STEPS_MIN, NEW_PER_DAY, REVIEWS_PER_DAY, LEARN_AHEAD_MIN, studyDay,
   LEARNED_STABILITY_DAYS } from "./srs.js";
+import { Fanfare } from "./fanfare.jsx";
 import { BADGE_KINDS, BADGE_STEP_TIERS, BADGE_GREAT_TIERS, BADGE_MILESTONES, BADGE_AUTHOR_TIERS, BADGE_SKIP_AUTHORS, badgeShort, badgeSurname, badgeGen, BIBLE_BOOKS, BIBLE_NT_FROM, bibleMark, computeBadges } from "./badges.js";
 import { dayKey, dayMet, bump as bumpStats, bumpBook as bumpStatsBook, streaks, mergeStats,
          totals as statsTotals, keyToDate, GOAL_WORDS, GOAL_CARDS } from "./stats.js";
@@ -15434,6 +15435,7 @@ export default function App() {
     return function(){ clearTimeout(t); };
   }, [badges, me, syncedFromServer]);
   var [badgeToast, setBadgeToast] = useState(null);
+  var [badgeParty, setBadgeParty] = useState(0);   // the toast whose fanfare has played
   var [retireToast, setRetireToast] = useState(null);   // { word, en, total, at } — a card just retired
   useEffect(function() {
     if (!retireToast) return;
@@ -15501,7 +15503,9 @@ export default function App() {
     var fresh = badges.filter(function(b){ return b.earned && seen.indexOf(b.id) < 0; });
     if (!fresh.length) return;
     try { localStorage.setItem(KEY, JSON.stringify(seen.concat(fresh.map(function(b){ return b.id; })))); } catch (e) {}
-    setBadgeToast({ list: fresh, at: Date.now() });
+    // A work's own badge leads the announcement, then the higher tiers.
+    var led = fresh.slice().sort(function(x, y){ return (y.group === "work") - (x.group === "work") || (y.tier || 0) - (x.tier || 0); });
+    setBadgeToast({ list: led, at: Date.now() });
     setBadgeUnread(function(u){
       var next = u.slice();
       fresh.forEach(function(b){ if (next.indexOf(b.id) < 0) next.push(b.id); });
@@ -22282,6 +22286,9 @@ quizMode ? (
             </div>
           </div>
         )}
+        {badgeToast && badgeToast.list.length > 0 && badgeParty !== badgeToast.at && (
+          <Fanfare key={badgeToast.at} list={badgeToast.list} onDone={function(){ setBadgeParty(badgeToast.at); }} />
+        )}
         {badgeToast && badgeToast.list.length > 0 && (
         <div className="bdg-toast" role="status">
           <div className={"bdg-medal t" + Math.min(badgeToast.list[0].tier || 0, 4)}>{badgeToast.list[0].mark}</div>
@@ -22574,7 +22581,7 @@ quizMode ? (
                           </div>
                         );
                       };
-                      var groups = [["kind", "Kinds of work"], ["author", "Authors"], ["bible", "Books of the Bible"], ["course", "Courses"], ["milestone", "Milestones"]];
+                      var groups = [["kind", "Kinds of work"], ["work", "Major works"], ["author", "Authors"], ["bible", "Books of the Bible"], ["course", "Courses"], ["milestone", "Milestones"]];
                       return (
                         <details className="acct-sec acct-fold">
                           <summary className="acct-h">Награды · Badges <span className="acct-cnt">{earned.length} of {badges.length}{badgeFresh.length ? " \u00b7 " + badgeFresh.length + " new" : ""}</span></summary>
@@ -22614,6 +22621,7 @@ quizMode ? (
                             if (b.cat) pool = presetBooks.filter(function(x){ return x && x.category === b.cat; });
                             else if (b.great) pool = presetBooks.filter(function(x){ return x && x.great; });
                             else if (b.author) pool = presetBooks.filter(function(x){ return x && x.author === b.author; });
+                            else if (b.files) pool = presetBooks.filter(function(x){ return x && b.files.indexOf(x.filename) >= 0; });
                             if (pool) {
                               items = pool.map(function(x){
                                 return { key: x.filename, t: x.title || x.filename, a: b.author ? "" : (x.author || ""),

@@ -34,6 +34,16 @@ var BADGE_KINDS = [
     en: "speech", enMany: "speeches" },
   { cat: "Fairytales", champ: "Чемпион сказок", first: "Первая сказка",             ru: "Сказки",          one: "сказку",     tiers: [1, 5, 10, 20],
     en: "fairy tale", enMany: "fairy tales" },
+  { cat: "Translations", champ: "Чемпион переводов", first: "Первый перевод", ru: "Переводы", one: "перевод", tiers: [1, 3, 5, 10, 25, 50],
+    en: "translated work", enMany: "translated works" },
+  { cat: "Philosophy", champ: "Чемпион философии", first: "Первый философский труд", ru: "Философия", one: "труд", tiers: [1, 3, 5, 10, 25],
+    en: "work of philosophy", enMany: "works of philosophy" },
+  { cat: "History", champ: "Чемпион истории", first: "Первая историческая книга", ru: "История", one: "книгу", tiers: [1, 3, 5, 10],
+    en: "history book", enMany: "history books" },
+  { cat: "Soviet Textbooks", champ: "Чемпион учебников", first: "Первый учебник", ru: "Учебники", one: "учебник", tiers: [1, 3, 5, 10],
+    en: "Soviet textbook", enMany: "Soviet textbooks" },
+  { cat: "Modern Russian", champ: "Чемпион современности", first: "Первый современный текст", ru: "Современные тексты", one: "текст", tiers: [1, 10, 25, 50, 100],
+    en: "modern Russian text", enMany: "modern Russian texts" },
 ];
 // Every kind also counts 5, 10, 15 and 20 finished, whatever else its own
 // steps are (a tier larger than the shelf holds is never offered).
@@ -88,6 +98,37 @@ function bibleMark(name) {
   var m = /^(\d)-[яе]\s+(.)(.)/.exec(name);
   if (m) return m[1] + m[2] + m[3];
   return name.slice(0, 3);
+}
+
+// Major works, each with a badge of its own: every novel, novella and play on
+// the shelf, the great novels, and the verse classics named here.
+var BADGE_WORK_CATS = { "Novels": 1, "Novellas": 1, "Plays": 1 };
+var BADGE_VERSE_CLASSICS = /^(Евгений Онегин|Руслан и Людмила|Медный всадник|Кавказский пленник|Бахчисарайский фонтан|Полтава|Цыган[ыe]|Мцыри|Демон|Кому на Руси жить хорошо|Мороз, Красный нос|Василий Т[её]ркин|Двенадцать|Облако в штанах|Реквием|Слово о полку Игореве)$/;
+function badgeInitials(t) {
+  var w = String(t || "").replace(/[«»"()]/g, "").split(/[\s,—-]+/).filter(Boolean);
+  return (w.length > 1 ? w[0].charAt(0) + w[1].charAt(0) : String(w[0] || "").slice(0, 2)).toUpperCase();
+}
+function workBadges(books, finishedFiles) {
+  var works = {}, order = [];
+  books.forEach(function(b) {
+    if (!b || !b.filename || !b.title || !/[А-Яа-яЁё]/.test(b.title)) return;
+    if (!(b.great || BADGE_WORK_CATS[b.category] || BADGE_VERSE_CLASSICS.test(b.title))) return;
+    var key = b.title + "|" + (b.author || "");
+    if (!works[key]) { works[key] = { title: b.title, author: b.author || "", great: false, files: [] }; order.push(key); }
+    works[key].files.push(b.filename);
+    if (b.great) works[key].great = true;
+  });
+  return order.map(function(key) {
+    var w = works[key], at = 0, earned = false;
+    w.files.forEach(function(fn) {
+      if (fn in finishedFiles) { earned = true; at = Math.max(at, finishedFiles[fn]); }
+    });
+    return {
+      id: "work:" + key, group: "work", tier: w.great ? 4 : 2, mark: badgeInitials(w.title), files: w.files,
+      title: "«" + w.title + "»", desc: "Finish «" + w.title + "»" + (w.author ? " — " + w.author : ""),
+      earned: earned, n: earned ? 1 : 0, of: 1, at: at,
+    };
+  });
 }
 
 function computeBadges(src) {
@@ -170,6 +211,13 @@ function computeBadges(src) {
       at: mineG.length >= greatAll ? ats[greatAll - 1] : 0,
     });
   })();
+
+  var finishedFiles = {};
+  Object.keys(src.finished || {}).forEach(function(k) {
+    var f = src.finished[k];
+    if (f && !f.removed) finishedFiles[k.split("::")[0]] = f.at || 0;
+  });
+  workBadges(books, finishedFiles).forEach(add);
 
   // Authors.
   var authorsAll = {};
