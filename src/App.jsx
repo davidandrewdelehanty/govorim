@@ -17313,21 +17313,6 @@ export default function App() {
         {!termDrill && card("Case drills",
           "Sentences from every book in the library with one word missing: pick its right case from four. Right answers count on the leaderboard.",
           openCaseDrills)}
-        {!termDrill && card("Hangman",
-          gameWords(pool).length ? "Guess one of your saved words a letter at a time, with its meaning as the clue." : "Guess your saved words a letter at a time \u2014 save some words while you read and it opens here.",
-          function(){ setGame("hang"); }, !gameWords(pool).length)}
-        {!termDrill && card("Crossword",
-          gameWords(pool).length >= 4 ? "A puzzle made from your saved words. The English is the clue." : "Save a few words while you read and a puzzle opens here.",
-          function(){ setGame("cross"); }, gameWords(pool).length < 4)}
-        {!termDrill && card("Word scramble",
-          gameWords(pool).length ? "The letters of a saved word, shuffled. Put them back in order." : "Unshuffle your saved words \u2014 save some words while you read and it opens here.",
-          function(){ setGame("scramble"); }, !gameWords(pool).length)}
-        {!termDrill && card("Numbers by ear",
-          "Hear a number in Russian and type it in digits, from twenty up to a million.",
-          function(){ setGame("numbers"); })}
-        {!termDrill && card("\u0427\u0438\u0441\u043b\u043e\u0435\u0434",
-          "A maths game in Russian: eat the numbers that fit the rule and keep away from the cat.",
-          function(){ setGame("munch"); })}
       </>
     );
   };
@@ -24736,7 +24721,7 @@ quizMode ? (
               short to begin with — they sit beside the name now and the page
               gets the height back. */}
           <div className="tabs">
-            {["chat","ranked","leaders","vocab","quotes","forum"].filter(function(t){
+            {["chat","games","ranked","leaders","vocab","quotes","forum"].filter(function(t){
               if (t === "forum") return FORUM_ENABLED;
               // (Grammar is a page of the Vocab tab now; Music a shelf of the
               // library.)
@@ -24765,10 +24750,11 @@ quizMode ? (
                     stopTTS();
                   }
                   if (t === "leaders") { loadBoards(); stopTTS(); }
+                  if (t === "games") { setGame(null); stopTTS(); }
                   if (t === "vocab" && vocabSec === "grammar") { getVerbIdx(); loadExamples(); }
                   setTab(t);
                 }}>
-                  {t==="my"?"My " + SITE_NAME_LATIN:t==="chat"?"Reading":t==="ranked"?"Most popular":t==="leaders"?"Leaderboard":t==="vocab"?"Vocab and Exercises":t==="grammar"?"Grammar":t==="courses"?"Courses":t==="forum"?"Forum":t==="quotes"?"Quotes":t==="drills"?"Case drills":"Music"}
+                  {t==="my"?"My " + SITE_NAME_LATIN:t==="chat"?"Reading":t==="games"?"Games":t==="ranked"?"Most popular":t==="leaders"?"Leaderboard":t==="vocab"?"Vocab and Exercises":t==="grammar"?"Grammar":t==="courses"?"Courses":t==="forum"?"Forum":t==="quotes"?"Quotes":t==="drills"?"Case drills":"Music"}
                   {t==="my"&&goalsOverdue.length>0&&<span className="bdg qn" title="Goals still short today">{goalsOverdue.length}</span>}
                   {t==="vocab"&&vocabL.length>0&&<span className="bdg">{vocabL.length}</span>}
                   {t==="quotes"&&quotesUnread>0&&<span className="bdg qn">{quotesUnread > 99 ? "99+" : quotesUnread}</span>}
@@ -28505,17 +28491,55 @@ quizMode ? (
           </div>
         )}
 
+        {tab==="games" && (
+          <div className="panel">
+            {game ? (
+              <Games game={game} vocab={vocab.filter(inRange)} onBack={function(){ setGame(null); }}
+                recordings={nativeRecordings} />
+            ) : (
+              <>
+                <div className="phdr"><span className="pti">Games</span></div>
+                <div style={{padding:"24px 16px",display:"flex",flexDirection:"column",gap:14,maxWidth:560,margin:"0 auto"}}>
+                  <label style={{display:"flex",justifyContent:"center",alignItems:"center",gap:10,fontSize:14,flexWrap:"wrap"}}>
+                    Practise with
+                    <select className="lib-len" value={freqMax} onChange={function(e){ setFreqMax(Number(e.target.value)); }}>
+                      <option value={0}>All my words</option>
+                      <option value={1000}>Only the top 1,000 words</option>
+                      <option value={3000}>Only the top 3,000 words</option>
+                      <option value={5000}>Only the top 5,000 words</option>
+                    </select>
+                  </label>
+                  {(function(){
+                    var n = gameWords(vocab.filter(inRange)).length;
+                    var need = "Save some words while you read and it opens here.";
+                    return [
+                      ["hang", "Hangman", n ? "Guess a saved word a letter at a time, with its meaning as the clue." : need, !n],
+                      ["cross", "Crossword", n >= 4 ? "A puzzle made from your saved words. The English is the clue." : "Save a few words while you read and a puzzle opens here.", n < 4],
+                      ["scramble", "Word scramble", n ? "The letters of a saved word, shuffled. Put them back in order." : need, !n],
+                      ["colours", "Colors", "Name the color in Russian."],
+                      ["numbers", "Numbers by ear", "Hear a number in Russian and type it in digits, from twenty up to a million."],
+                      ["munch", "Числоед", "A maths game in Russian: eat the numbers that fit the rule and keep away from the cat."],
+                    ].map(function(g){
+                      return (
+                        <button key={g[0]} disabled={!!g[3]} onClick={function(){ setGame(g[0]); }}
+                          style={{background:"rgba(200,162,118,.08)",border:"1px solid rgba(200,162,118,.3)",color:"#000",padding:"18px 20px",borderRadius:12,cursor:g[3] ? "default" : "pointer",opacity:g[3] ? .5 : 1,textAlign:"left",fontFamily:"'Literata',serif"}}>
+                          <div style={{fontSize:18,fontWeight:600,fontFamily:"'Old Standard TT',serif",marginBottom:6}}>{g[1]}</div>
+                          <p style={{fontSize:13,color:"rgba(0,0,0,.55)",margin:0,lineHeight:1.5}}>{g[2]}</p>
+                        </button>
+                      );
+                    });
+                  })()}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         {tab==="vocab" && (vocabSec !== "grammar" || vocabReviewing) && (function(vocab, learned){
           // This tab shows only the words of the language being studied.
           return (
           <div className="panel">
-            {vocabReviewing ? reviewPanel(vocab, learned) : (vocabSec === "exercises" && game) ? (
-              <>
-                {vocabSecTabs()}
-                <Games game={game} vocab={vocab.filter(inRange)} onBack={function(){ setGame(null); }}
-                  recordings={nativeRecordings} />
-              </>
-            ) : vocabSec === "exercises" ? (
+            {vocabReviewing ? reviewPanel(vocab, learned) : vocabSec === "exercises" ? (
               // ── The exercises: the first thing on the page ──────────────
               <>
                 {vocabSecTabs()}

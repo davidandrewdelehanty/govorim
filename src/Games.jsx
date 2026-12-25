@@ -207,12 +207,65 @@ function numberWords(n) {
   }
   return out.concat(under1000(n % 1000));
 }
+var COLOUR_MD5 = {"красный":"26","оранжевый":"7b","жёлтый":"98","зелёный":"4b","голубой":"d5","синий":"c2","фиолетовый":"75"};
 function playable(word, url) {
   var probe = document.createElement("audio");
   if (!url || url.indexOf(encodeURIComponent("Ru-" + word + ".ogg")) === -1) return url;
   if (probe.canPlayType('audio/ogg; codecs="vorbis"')) return url;
   var name = encodeURIComponent("Ru-" + word + ".ogg");
-  return "https://upload.wikimedia.org/wikipedia/commons/transcoded/" + MD5[word][0] + "/" + MD5[word] + "/" + name + "/" + name + ".mp3";
+  return "https://upload.wikimedia.org/wikipedia/commons/transcoded/" + (MD5[word] || COLOUR_MD5[word])[0] + "/" + (MD5[word] || COLOUR_MD5[word]) + "/" + name + "/" + name + ".mp3";
+}
+
+var HUES = ["#d7442f", "#e8a317", "#2f7d4f", "#2b6cb0", "#8e44ad", "#e0559b"];
+// A right answer: balloons rise and confetti rains. A wrong one: a man tumbles
+// from the top of the screen to the bottom. Drawn over the page, never tappable.
+function Cheer({ won, sparkle }) {
+  var [bits] = useState(function () {
+    var out = [];
+    for (var i = 0; i < 80; i++) out.push({ x: Math.random() * 100, d: Math.random() * 0.6, t: 1.8 + Math.random() * 1.6, c: HUES[i % HUES.length], r: Math.random() * 360 });
+    return out;
+  });
+  return (
+    <div aria-hidden="true" style={{ position: "fixed", inset: 0, overflow: "hidden", pointerEvents: "none", zIndex: 1000 }}>
+      <style>{"@keyframes nb-rain{from{transform:translateY(-10vh) rotate(0)}to{transform:translateY(110vh) rotate(720deg)}}@keyframes nb-rise{from{transform:translateY(105vh)}to{transform:translateY(-35vh) translateX(20px)}}@keyframes nb-fall{from{transform:translateY(-140px) rotate(0)}to{transform:translateY(105vh) rotate(540deg)}}@keyframes nb-flail{from{transform:rotate(-25deg)}to{transform:rotate(25deg)}}.nb-limb{transform-origin:40px 48px;animation:nb-flail .18s ease-in-out infinite alternate}@media(prefers-reduced-motion:reduce){.nb-fx{display:none}}"}</style>
+      {won && sparkle ? (
+        <div className="nb-fx">
+          <style>{"@keyframes nb-spark{0%{transform:scale(0) rotate(0);opacity:0}40%{transform:scale(1.3) rotate(60deg);opacity:1}100%{transform:scale(0) rotate(140deg);opacity:0}}"}</style>
+          {bits.slice(0, 45).map(function (b, i) {
+            return <span key={i} style={{ position: "absolute", left: b.x + "%", top: (b.r / 3.6) + "%", fontSize: 18 + (i % 4) * 9, color: i % 3 ? "#e8a317" : b.c,
+              transform: "scale(0)", animation: "nb-spark " + (0.7 + b.d) + "s ease-in-out " + b.d + "s 2 forwards" }}>✦</span>;
+          })}
+        </div>
+      ) : won ? (
+        <div className="nb-fx">
+          {bits.map(function (b, i) {
+            return <span key={i} style={{ position: "absolute", top: 0, left: b.x + "%", width: 8, height: 13, background: b.c, transform: "translateY(-10vh)",
+              animation: "nb-rain " + b.t + "s linear " + b.d + "s forwards", rotate: b.r + "deg" }} />;
+          })}
+          {bits.slice(0, 9).map(function (b, i) {
+            return (
+              <svg key={"b" + i} width="54" height="110" viewBox="0 0 54 110" style={{ position: "absolute", top: 0, left: (4 + i * 10.5) + "%", transform: "translateY(105vh)",
+                animation: "nb-rise " + (2.4 + b.d * 1.5) + "s ease-in " + b.d + "s forwards" }}>
+                <ellipse cx="27" cy="32" rx="23" ry="29" fill={b.c} />
+                <path d="M27 61l-5 7h10z" fill={b.c} />
+                <path d="M27 68q-10 14 0 22t0 18" fill="none" stroke="#666" strokeWidth="1.5" />
+              </svg>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="nb-fx" style={{ position: "absolute", top: 0, left: "calc(50% - 40px)", transform: "translateY(-140px)", animation: "nb-fall 1.6s cubic-bezier(.5,0,1,1) forwards" }}>
+          <svg width="80" height="120" viewBox="0 0 80 120" fill="none" stroke="#2a1f14" strokeWidth="4" strokeLinecap="round">
+            <circle cx="40" cy="22" r="15" fill="#fff" />
+            <path d="M33 18l4 4M37 18l-4 4M43 18l4 4M47 18l-4 4M36 31q4 -4 8 0" strokeWidth="2" />
+            <path d="M40 37V76" />
+            <path className="nb-limb" d="M40 48L12 26M40 48L68 26" />
+            <path d="M40 76L22 110M40 76L60 108" />
+          </svg>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function Numbers({ recordings }) {
@@ -225,6 +278,7 @@ function Numbers({ recordings }) {
   var [failed, setFailed] = useState(false);
   var [tries, setTries] = useState(0);
   var player = useRef(null), run = useRef(0);
+  var [round, setRound] = useState(0);         // restarts the animation each answer
 
   // A number can be asked only if every word of it has a recording.
   var draw = function (m, have) {
@@ -275,6 +329,7 @@ function Numbers({ recordings }) {
     if (!typed || n === null) return;
     var ok = Number(typed) === n;
     setResult(ok ? "right" : "wrong");
+    setRound(round + 1);
     setStreak(ok ? streak + 1 : 0);
   };
   return (
@@ -299,6 +354,7 @@ function Numbers({ recordings }) {
           style={{ fontSize: 24, width: 160, textAlign: "center", border: "none", borderBottom: "2px solid #2a1f14", background: "none" }} />
         <button type="submit" style={wide}>{result ? "Next" : "Check"}</button>
       </form>
+      {result && <Cheer key={round} won={result === "right"} />}
       <div role="status">{result === "right" ? "Correct!" : result === "wrong" ? "It was " + n.toLocaleString("en-US") + "." : ""}</div>
       <div style={{ fontSize: 12, color: "rgba(0,0,0,.5)" }}>In a row: {streak}</div>
       <div style={{ fontSize: 11, color: "rgba(0,0,0,.45)" }}>Native speakers’ recordings from Wikimedia Commons</div>
@@ -306,7 +362,60 @@ function Numbers({ recordings }) {
   );
 }
 
-export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", cross: "Crossword", munch: "Числоед" };
+// The seven rainbow colours. Russian has two words where English says "blue":
+// голубой for the light one, синий for the dark, and both are everyday words.
+var COLOURS = [
+  { ru: "красный", hex: "#e3242b" }, { ru: "оранжевый", hex: "#ff8c1a" }, { ru: "жёлтый", hex: "#ffd814" },
+  { ru: "зелёный", hex: "#1f9d45" }, { ru: "голубой", hex: "#5bc8f5" }, { ru: "синий", hex: "#1f35c4" },
+  { ru: "фиолетовый", hex: "#7d2fb5" },
+];
+
+function Colours({ recordings }) {
+  var [deck, next, round] = useDeck(COLOURS);
+  var [picked, setPicked] = useState(null);
+  var [streak, setStreak] = useState(0);
+  var [clips, setClips] = useState({});
+  useEffect(function () {
+    var dead = false;
+    recordings(COLOURS.map(function (c) { return c.ru; })).then(function (have) { if (!dead) setClips(have); }, function () {});
+    return function () { dead = true; };
+  }, []);
+  // The right word, said by a native speaker, after each answer.
+  var say = function () {
+    var url = clips[deck.ru];
+    if (!url) return;
+    var p = new Audio(playable(deck.ru, url)).play();
+    if (p && p.catch) p.catch(function () {});
+  };
+  var choose = function (ru) {
+    if (picked) return;
+    setPicked(ru);
+    setStreak(ru === deck.ru ? streak + 1 : 0);
+    say();
+  };
+  return (
+    <div style={col}>
+      <div role="img" aria-label="The color to name" style={{ width: 180, height: 180, borderRadius: 24, background: deck.hex, boxShadow: "0 4px 18px rgba(0,0,0,.18)" }} />
+      <div style={row} lang="ru">
+        {COLOURS.map(function (c) {
+          var mark = picked && c.ru === deck.ru ? { background: "#cfe8cf", borderColor: "#2f7d4f" } : picked === c.ru ? { background: "#f4cccc", borderColor: "#b3261e" } : null;
+          return <button key={c.ru} style={Object.assign({}, wide, { fontSize: 17, minWidth: 130 }, mark)} onClick={function () { choose(c.ru); }}>{c.ru}</button>;
+        })}
+      </div>
+      {picked && <Cheer key={round} sparkle won={picked === deck.ru} />}
+      <div role="status" style={{ minHeight: 22 }}>{picked ? (picked === deck.ru ? "Верно!" : "Нет, это " + deck.ru + ".") : ""}</div>
+      {picked && (
+        <div style={row}>
+          {clips[deck.ru] && <button style={wide} onClick={say}>🔊 Hear it</button>}
+          <button style={wide} onClick={function () { setPicked(null); next(); }}>Next color</button>
+        </div>
+      )}
+      <div style={{ fontSize: 12, color: "rgba(0,0,0,.5)" }}>In a row: {streak}</div>
+    </div>
+  );
+}
+
+export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", cross: "Crossword", colours: "Colors", munch: "Числоед" };
 
 export default function Games({ game, vocab, recordings, onBack }) {
   var words = gameWords(vocab);
@@ -317,6 +426,7 @@ export default function Games({ game, vocab, recordings, onBack }) {
         <button className="ab" onClick={onBack}>← Back</button>
       </div>
       {game === "numbers" ? <Numbers recordings={recordings} />
+        : game === "colours" ? <Colours recordings={recordings} />
         : game === "munch" ? <Muncher />
         : !words.length ? <div style={col}>Save some words while you read and they will turn up here.</div>
         : game === "cross" ? <Crossword words={words} />
