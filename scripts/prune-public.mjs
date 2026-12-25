@@ -53,7 +53,7 @@ if (!Array.isArray(manifest)) {
 
 // A book ships publicly only if it says so. Absent flag means private, and a
 // restricted book is never public regardless.
-const publicEntries = manifest.filter((e) => e && e.public === true && !e.restricted);
+const publicEntries = manifest.filter((e) => e && e.public === true && !e.restricted && e.lang !== "en");
 
 console.log("[prune] SITE_MODE=public — " + publicEntries.length + " of " +
             manifest.length + " catalogue entries are marked public.");

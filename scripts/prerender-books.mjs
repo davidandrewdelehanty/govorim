@@ -108,7 +108,7 @@ function headSwap(html, re, replacement, what, slug) {
 // !restricted matches prune-public.mjs: a restricted book is never public,
 // and must not leak its title and description into a prerendered page or the
 // sitemap even if someone flags it public by mistake.
-const books = manifest.filter((e) => e && e.public === true && !e.restricted && e.slug);
+const books = manifest.filter((e) => e && e.public === true && !e.restricted && e.lang !== "en" && e.slug);
 const urls = [ORIGIN + "/"];
 const sitemapDates = { [ORIGIN + "/"]: new Date().toISOString().slice(0, 10) };
 let written = 0;

@@ -7677,13 +7677,9 @@ export default function App() {
   // The language the reader is learning. "en" turns the book round: where a
   // book has its English beside it, the English is the page that opens and
   // the Russian is the one a swipe away. Kept on this device.
-  var [tlangOpen, setTlangOpen] = useState(false);
-  var [targetLang, setTargetLang] = useState(function(){
-    try { return localStorage.getItem("gv_target_lang") === "en" ? "en" : "ru"; } catch (e) { return "ru"; }
-  });
-  useEffect(function(){
-    try { localStorage.setItem("gv_target_lang", targetLang); } catch (e) {}
-  }, [targetLang]);
+  // The site is for learners of Russian, so there is no language to choose.
+  // The "en" branches that read this are from the old Read in English mode.
+  var targetLang = "ru";
   // The saved words of the language being studied (see isEnVocab).
   var vocabL = vocab.filter(function(v){ return isEnVocab(v) === (targetLang === "en"); });
   var learnedL = learned.filter(function(v){ return isEnVocab(v) === (targetLang === "en"); });
@@ -12372,8 +12368,9 @@ export default function App() {
   };
 
   var defWord = async function(word, e, charPosition, lineContext, songWhere) {
-    // An English book: the word is English, looked up in Russian.
-    if (bookMeta && bookMeta.lang === "en" && !/[а-яёА-ЯЁ]/.test(String(word || ""))) return defEnWord(word, e);
+    // An English word is looked up in Russian; a Russian word goes on below
+    // and is looked up in English.
+    if (/[A-Za-z]/.test(String(word || "")) && !/[а-яёА-ЯЁ]/.test(String(word || ""))) return defEnWord(word, e);
     e.stopPropagation();
     if (noAIMode) return;  // No API calls in read-without-AI mode.
     var clean = word.replace(/[^а-яёА-ЯЁ]/g,"");
@@ -16297,7 +16294,7 @@ export default function App() {
                     if (tail) elems.push(<span key={"t"+i} className={dir ? "play-dir" : undefined}>{tail}</span>);
                     continue;
                   }
-                  elems.push(<span key={i} className={dir ? "play-dir" : undefined}>{txt}</span>);
+                  elems.push(<span key={i} className={dir ? "play-dir" : undefined}>{enWords(txt)}</span>);
                 }
                 return elems;
               }
@@ -16338,7 +16335,9 @@ export default function App() {
                     </span>
                   );
                 }
-                return <span key={i}>{tk.text.replace(/\n/g, " ")}</span>;
+                // Any English in the run (a phrase quoted in the book) is
+                // tappable too.
+                return <span key={i}>{enWords(tk.text.replace(/\n/g, " "))}</span>;
               });
               // Footnote marks, each after the token that ends its word. The
               // mark is drawn by CSS, so it adds no characters to the page's
@@ -17951,16 +17950,6 @@ quizMode ? (
         .level-pill{background:rgba(42,31,20,.1);border:1px solid rgba(42,31,20,.25);color:#000;padding:5px 10px;border-radius:14px;font-size:13px;font-family:'Literata',serif;cursor:pointer;width:auto;outline:none}
         .level-pill:hover{background:rgba(42,31,20,.18)}
         .level-pill option{background:#ede8dd}
-        .tlang-pill{font-family:'IBM Plex Sans',sans-serif;font-size:12px;padding:4px 10px;white-space:nowrap}
-        .tlang-wrap{position:relative;display:inline-block;flex:none}
-        .tlang-scrim{position:fixed;inset:0;z-index:60}
-        .tlang-menu{position:absolute;top:calc(100% + 4px);right:0;z-index:61;display:flex;flex-direction:column;
-          min-width:150px;background:#f8f4ec;border:1px solid rgba(42,31,20,.25);border-radius:10px;
-          box-shadow:0 6px 18px rgba(0,0,0,.12);padding:4px}
-        .tlang-opt{background:none;border:0;text-align:left;padding:8px 10px;border-radius:7px;cursor:pointer;
-          font-family:'IBM Plex Sans',sans-serif;font-size:13px;color:#2a1f14;white-space:nowrap}
-        .tlang-opt:hover{background:rgba(42,31,20,.08)}
-        .tlang-opt.on{font-weight:600}
         @media(max-width:600px){.level-lbl{display:none}.level-pill{padding:4px 8px;font-size:12px}}
         .tbadge:hover{background:rgba(42,31,20,.18)}
         /* Inline in the header now, so the underline that marked the active
@@ -24654,32 +24643,6 @@ quizMode ? (
               </select>
             </div>}
             {started && isLit && <button className="tbadge" onClick={function(){ setShowTopic(true); }}>{shownTitle(bookMeta) || "Book"}</button>}
-            {/* The language being learned. Closed, it says what you are doing
-                ("Studying Russian"); open, it offers the choices ("Study
-                English"). A native select cannot word the two differently,
-                so this is a small menu of its own. */}
-            <span className="tlang-wrap">
-              <button type="button" className="level-pill tlang-pill" aria-haspopup="listbox" aria-expanded={tlangOpen}
-                title="The language you are learning. English opens a book's English text first, with the Russian a tab away."
-                onClick={function(){ setTlangOpen(function(o){ return !o; }); }}>
-                {targetLang === "en" ? "Studying English" : "Studying Russian"} ▾
-              </button>
-              {tlangOpen && (
-                <>
-                  <span className="tlang-scrim" onClick={function(){ setTlangOpen(false); }} />
-                  <span className="tlang-menu" role="listbox" aria-label="Language to study">
-                    {[["ru", "Study Russian"], ["en", "Study English"]].map(function(o){
-                      return (
-                        <button key={o[0]} type="button" role="option" aria-selected={targetLang === o[0]}
-                          className={"tlang-opt" + (targetLang === o[0] ? " on" : "")}
-                          onClick={function(){ setTargetLang(o[0]); setTlangOpen(false); }}>{o[1]}</button>
-                      );
-                    })}
-                  </span>
-                </>
-              )}
-            </span>
-
             {isAdmin && <button className="adm-trigger" onClick={function(){ setShowAdmin(true); }} title="Accounts">Users</button>}
             {authReady && (me ? (
               <div className="userbtn-wrap">
