@@ -1,6 +1,6 @@
 // Word and number games for the Exercises page. No outside word lists: the word
 // games draw on the reader's own saved words, and the numbers are made on the spot.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Crossword from "./Crossword.jsx";
 import { startTension } from "./chiptune.js";
 import Muncher from "./Muncher.jsx";
@@ -417,21 +417,70 @@ function Colours({ recordings }) {
 
 export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", cross: "Crossword", colours: "Colors", munch: "Числоед" };
 
-export default function Games({ game, vocab, recordings, onBack }) {
-  var words = gameWords(vocab);
+// How common a word must be to turn up in a word game, chosen game by game.
+var TOPS = [500, 1000, 2000, 3000, 4000, 5000];
+var GOD = 0;    // every saved word, common or not
+// Fewer saved words than this and the common-word list makes up the difference.
+var ENOUGH = { hang: 20, scramble: 20, cross: 40 };
+var savedTop = function (game) {
+  try { var n = Number(localStorage.getItem("gv_top_" + game)); if (localStorage.getItem("gv_top_" + game) !== null && (n === GOD || TOPS.indexOf(n) !== -1)) return n; } catch (e) {}
+  return 2000;
+};
+
+export default function Games({ game, vocab, within, recordings, onBack }) {
+  var usesWords = game === "hang" || game === "cross" || game === "scramble";
+  var [top, setTop] = useState(function () { return savedTop(game); });
+  // [rank, word, meaning] for the commonest words, fetched once per visit.
+  var [common, setCommon] = useState(null);
+  useEffect(function () {
+    if (!usesWords) return;
+    fetch("/vocab/top5000-en.json").then(function (r) { return r.json(); })
+      .then(setCommon, function () { setCommon([]); });
+  }, [usesWords]);
+  var ready = !!(within && common);
+  // The reader's saved words first; common words only if there are too few.
+  var picked = useMemo(function () {
+    if (!usesWords || !ready) return { words: [], own: 0 };
+    var mine = top === GOD ? vocab || [] : (vocab || []).filter(function (v) { return within(v, top); });
+    var words = gameWords(mine), own = words.length, seen = {};
+    words.forEach(function (w) { seen[w.ru] = true; });
+    if (own < ENOUGH[game]) {
+      var spare = common.filter(function (e) { return e[0] <= (top || 5000) && !seen[e[1]]; })
+        .map(function (e) { return { ru: e[1], en: e[2], def: "" }; });
+      words = words.concat(shuffle(spare).slice(0, ENOUGH[game] - own));
+    }
+    return { words: words, own: own };
+  }, [vocab, top, ready, game]);
+  var words = picked.words;
   return (
     <>
       <div className="phdr">
         <span className="pti">{GAME_NAMES[game]}</span>
         <button className="ab" onClick={onBack}>← Back</button>
       </div>
+      {usesWords && (
+        <label style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10, padding: "12px 12px 0", fontSize: 14, flexWrap: "wrap" }}>
+          Words
+          <select value={top} style={{ fontSize: 14, padding: "6px 8px", width: "auto" }}
+            onChange={function (e) {
+              var n = Number(e.target.value); setTop(n);
+              try { localStorage.setItem("gv_top_" + game, String(n)); } catch (x) {}
+            }}>
+            {TOPS.map(function (n) { return <option key={n} value={n}>Top {n.toLocaleString("en-US")}</option>; })}
+            <option value={GOD}>God mode: all my words</option>
+          </select>
+          {ready && <span style={{ fontSize: 12, color: "rgba(0,0,0,.55)" }}>
+            {picked.own} of yours{words.length > picked.own ? " + " + (words.length - picked.own) + " common words" : ""}</span>}
+        </label>
+      )}
       {game === "numbers" ? <Numbers recordings={recordings} />
         : game === "colours" ? <Colours recordings={recordings} />
         : game === "munch" ? <Muncher />
-        : !words.length ? <div style={col}>Save some words while you read and they will turn up here.</div>
-        : game === "cross" ? <Crossword words={words} />
-        : game === "hang" ? <Hangman words={words} />
-        : <Scramble words={words} />}
+        : !ready ? <div style={col}>Loading the word list…</div>
+        : !words.length ? <div style={col}>The word list didn't load. Check your connection and open the game again.</div>
+        : game === "cross" ? <Crossword key={top} words={words} />
+        : game === "hang" ? <Hangman key={top} words={words} />
+        : <Scramble key={top} words={words} />}
     </>
   );
 }

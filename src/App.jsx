@@ -7769,7 +7769,7 @@ export default function App() {
   var [freqRank, setFreqRank] = useState(null);
   useEffect(function(){
     try { localStorage.setItem("gv_freq_max", String(freqMax)); } catch (e) {}
-    if (!freqMax || freqRank) return;
+    if ((!freqMax && tab !== "games") || freqRank) return;
     fetch("/vocab/top5000.json")
       .then(function(r){ return r.json(); })
       .then(function(list){
@@ -7778,14 +7778,14 @@ export default function App() {
         setFreqRank(m);
       })
       .catch(function(){});
-  }, [freqMax]);
-  var inRange = function(v) {
-    if (!freqMax || !freqRank) return true;
+  }, [freqMax, tab]);
+  var rankedWithin = function(v, max) {
     // An aspect pair is saved as two verbs; either one being common counts.
     return String((v && v.ru) || "").normalize("NFD").replace(/\u0301/g, "").normalize("NFC")
       .toLowerCase().replace(/\u0451/g, "\u0435").split(/[\/,;(]/)
-      .some(function(w){ return freqRank[w.trim()] <= freqMax; });
+      .some(function(w){ return freqRank[w.trim()] <= max; });
   };
+  var inRange = function(v) { return !freqMax || !freqRank || rankedWithin(v, freqMax); };
   var practiceL = vocabL.filter(inRange);
   // In Read in English mode a book is shown under its English name.
   var shownTitle = function(book) {
@@ -28494,28 +28494,18 @@ quizMode ? (
         {tab==="games" && (
           <div className="panel">
             {game ? (
-              <Games game={game} vocab={vocab.filter(inRange)} onBack={function(){ setGame(null); }}
+              <Games key={game} game={game} vocab={vocab}
+                within={freqRank ? rankedWithin : null} onBack={function(){ setGame(null); }}
                 recordings={nativeRecordings} />
             ) : (
               <>
                 <div className="phdr"><span className="pti">Games</span></div>
                 <div style={{padding:"24px 16px",display:"flex",flexDirection:"column",gap:14,maxWidth:560,margin:"0 auto"}}>
-                  <label style={{display:"flex",justifyContent:"center",alignItems:"center",gap:10,fontSize:14,flexWrap:"wrap"}}>
-                    Practise with
-                    <select className="lib-len" value={freqMax} onChange={function(e){ setFreqMax(Number(e.target.value)); }}>
-                      <option value={0}>All my words</option>
-                      <option value={1000}>Only the top 1,000 words</option>
-                      <option value={3000}>Only the top 3,000 words</option>
-                      <option value={5000}>Only the top 5,000 words</option>
-                    </select>
-                  </label>
                   {(function(){
-                    var n = gameWords(vocab.filter(inRange)).length;
-                    var need = "Save some words while you read and it opens here.";
                     return [
-                      ["hang", "Hangman", n ? "Guess a saved word a letter at a time, with its meaning as the clue." : need, !n],
-                      ["cross", "Crossword", n >= 4 ? "A puzzle made from your saved words. The English is the clue." : "Save a few words while you read and a puzzle opens here.", n < 4],
-                      ["scramble", "Word scramble", n ? "The letters of a saved word, shuffled. Put them back in order." : need, !n],
+                      ["hang", "Hangman", "Guess a word a letter at a time, with its meaning as the clue."],
+                      ["cross", "Crossword", "A puzzle with the English as the clue."],
+                      ["scramble", "Word scramble", "The letters of a word, shuffled. Put them back in order."],
                       ["colours", "Colors", "Name the color in Russian."],
                       ["numbers", "Numbers by ear", "Hear a number in Russian and type it in digits, from twenty up to a million."],
                       ["munch", "Числоед", "A maths game in Russian: eat the numbers that fit the rule and keep away from the cat."],
