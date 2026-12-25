@@ -1,19 +1,32 @@
-// A little arcade loop for Числоед, written for this app and played by the
-// browser's own square and triangle waves — no sound files, nothing borrowed.
+// The game music, all written for this app and played by the browser's own
+// oscillators — no sound files, nothing borrowed.
 import { getCtx } from "./audioctx.js";
 
 var F = function (semi) { return 440 * Math.pow(2, semi / 12); };   // semitones from A4
-var LEAD = [3, 7, 10, 15, 10, 7, 3, null, 5, 8, 12, 17, 12, 8, 5, null, 7, 10, 14, 19, 14, 10, 7, 10, 8, 7, 5, 3, 2, 5, 3, null];
-var BASS = [-21, -9, -19, -7, -17, -5, -14, -16];
-var STEP = 0.15;
 
-// level(n), n from 0 (calm) to 6: faster, higher, then a ticking and a siren.
-// climb: the tune also steps up by itself the longer it has been playing, for
-// games that have no danger meter of their own.
-export function startTune(climb) {
+// One loop for each arcade game.
+var SONGS = {
+  munch: { step: 0.15, wave: "square", vol: 0.035,
+    lead: [3, 7, 10, 15, 10, 7, 3, null, 5, 8, 12, 17, 12, 8, 5, null, 7, 10, 14, 19, 14, 10, 7, 10, 8, 7, 5, 3, 2, 5, 3, null],
+    bass: [-21, -9, -19, -7, -17, -5, -14, -16] },
+  blaster: { step: 0.125, wave: "sawtooth", vol: 0.025,       // driving, for the rocks
+    lead: [0, null, 0, 12, null, 10, 7, null, 0, null, 3, 5, null, 3, -2, null, 0, null, 0, 12, null, 15, 14, null, 10, 12, 10, 7, 5, 7, 3, null],
+    bass: [-24, -24, -26, -26, -21, -21, -19, -17] },
+  trail: { step: 0.19, wave: "triangle", vol: 0.09,           // a horse's trot
+    lead: [-5, null, 0, 2, 3, null, 2, 0, -1, null, 2, -1, 0, null, -5, null, 3, null, 7, 5, 3, null, 2, 0, 2, 3, 2, -1, 0, null, null, null],
+    bass: [-24, -17, -19, -12, -20, -17, -24, -17] },
+  geo: { step: 0.22, wave: "square", vol: 0.028,              // a slow march
+    lead: [-2, null, -2, 3, 7, null, 5, 3, 5, null, 2, null, -2, null, null, null, 3, null, 3, 7, 10, null, 8, 7, 5, 7, 5, 2, 3, null, null, null],
+    bass: [-21, -14, -19, -14, -26, -14, -21, -14] },
+};
+
+// level(n), n from 0 (calm) to 6, set only by how close the player is to being
+// knocked out: faster, higher, then a ticking and a siren.
+export function startTune(name) {
   var ctx = getCtx();
   if (!ctx) return { level: function () {}, mute: function () {}, stop: function () {} };
-  var master = ctx.createGain(), i = 0, base = 0, next = ctx.currentTime + 0.05, began = next;
+  var song = SONGS[name] || SONGS.munch;
+  var master = ctx.createGain(), i = 0, heat = 0, next = ctx.currentTime + 0.05;
   master.connect(ctx.destination);
   var note = function (freq, when, len, type, vol) {
     var o = ctx.createOscillator(), g = ctx.createGain();
@@ -25,19 +38,18 @@ export function startTune(climb) {
   };
   var timer = setInterval(function () {
     if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
-    var heat = Math.min(6, base + (climb ? Math.floor((ctx.currentTime - began) / 20) : 0));
     while (next < ctx.currentTime + 0.2) {
-      var step = STEP * (1 - heat * 0.075), up = Math.floor(heat);
-      var l = LEAD[i % LEAD.length];
-      if (l !== null) note(F(l + up), next, step * 0.9, "square", 0.035);
-      if (i % 2 === 0) note(F(BASS[Math.floor(i / 4) % BASS.length] + up + (i % 4 ? 12 : 0)), next, step * 1.6, "triangle", 0.11);
+      var step = song.step * (1 - heat * 0.075), up = Math.floor(heat);
+      var l = song.lead[i % song.lead.length];
+      if (l !== null) note(F(l + up), next, step * 0.9, song.wave, song.vol);
+      if (i % 2 === 0) note(F(song.bass[Math.floor(i / 4) % song.bass.length] + up + (i % 4 ? 12 : 0)), next, step * 1.6, "triangle", 0.11);
       if (heat >= 3) note(F(27 + up), next, 0.03, "square", i % 2 ? 0.012 : 0.022);
       if (heat >= 5 && i % 8 === 0) { note(F(15 + up), next, step * 3, "sawtooth", 0.02); note(F(14 + up), next + step * 4, step * 3, "sawtooth", 0.02); }
       next += step; i++;
     }
   }, 50);
   return {
-    level: function (n) { base = Math.max(0, Math.min(6, n)); },
+    level: function (n) { heat = Math.max(0, Math.min(6, n)); },
     mute: function (quiet) { master.gain.value = quiet ? 0 : 1; },
     stop: function () { clearInterval(timer); try { master.disconnect(); } catch (e) {} }
   };
@@ -90,14 +102,22 @@ export function startTension() {
   };
 }
 
-// A quiet seven-string-style guitar for the card table, in the manner of a
-// Russian bard: a slow waltz in A minor, bass then two soft chords. Written for
-// this app; each string is a plucked-string model, so there are no sound files.
-var BARD = [ // bass, then the chord above it (semitones from A4)
-  [-24, [-12, -9, -5]], [-24, [-12, -9, -5]], [-19, [-12, -7, -4]], [-19, [-12, -7, -4]],
-  [-17, [-13, -10, -7]], [-17, [-13, -10, -5]], [-24, [-12, -9, -5]], [-17, [-13, -9, -5]],
-];
-var TUNE = [null, 0, null, -2, -4, null, 1, null, null, 0, -5, null, -4, null, -2, null, null, null, 3, null, 0, null, -1, null];
+// Guitar for the word puzzles, cards and other calm games, in the manner of a
+// Russian bard: a bass string, then soft chords. Each string is a plucked-string
+// model, so there are no sound files. Written for this app.
+var Am = [-24, [-12, -9, -5]], Dm = [-19, [-12, -7, -4]], E7 = [-17, [-13, -10, -7]], E = [-17, [-13, -10, -5]],
+  C = [-21, [-9, -5, -2]], G = [-26, [-14, -10, -7]], F_ = [-28, [-16, -12, -9]], Gm = [-26, [-14, -11, -7]], A7 = [-24, [-14, -8, -5]];
+// beats: in a bar (3 is a waltz), each: seconds a beat, roll: arpeggio or strum
+var BARDS = {
+  durak:    { bars: [Am, Am, Dm, Dm, E7, E, Am, E], beats: 3, each: 0.52, tune: [null, 0, null, -2, -4, null, 1, null, null, 0, -5, null, -4, null, -2, null, null, null, 3, null, 0, null, -1, null] },
+  ochko:    { bars: [Dm, Gm, A7, Dm, F_, Gm, A7, Dm], beats: 4, each: 0.36, tune: [5, null, 3, 1, 0, null, null, null, -2, null, 0, 1, -3, null, null, null] },
+  cross:    { bars: [Am, F_, C, E], beats: 4, each: 0.55, roll: true, tune: [null, null, 7, null, 3, null, null, null, 5, null, 2, null, null, null, null, null] },
+  scramble: { bars: [C, G, Am, Am, F_, C, G, G], beats: 3, each: 0.42, tune: [3, null, 7, 5, null, 2, 0, null, 3, 2, null, null] },
+  wordle:   { bars: [Am, Dm, G, C, F_, Dm, E7, Am], beats: 4, each: 0.48, roll: true, tune: [0, null, null, null, -4, null, null, null, -2, null, null, null, 3, null, null, null] },
+  chain:    { bars: [Dm, A7, Dm, A7, Gm, Dm, A7, Dm], beats: 2, each: 0.46, tune: [5, 1, 0, -3, 1, 0, -2, null] },
+  numbers:  { bars: [C, F_, G, C], beats: 4, each: 0.6, roll: true, tune: [null, null, null, null, 3, null, null, null] },
+  colours:  { bars: [G, C, Dm, G], beats: 3, each: 0.56, roll: true, tune: [null, 10, null, null, 7, null, null, null, 5] },
+};
 var strings = {};
 function string(ctx, freq) {
   var key = ctx.sampleRate + ":" + freq.toFixed(1);
@@ -115,10 +135,11 @@ function string(ctx, freq) {
   return strings[key];
 }
 
-export function startBard() {
+export function startBard(name) {
   var ctx = getCtx();
   if (!ctx) return { level: function () {}, mute: function () {}, stop: function () {} };
-  var master = ctx.createGain(), soft = ctx.createBiquadFilter(), beat = 0, next = ctx.currentTime + 0.05, BEAT = 0.52;
+  var song = BARDS[name] || BARDS.durak;
+  var master = ctx.createGain(), soft = ctx.createBiquadFilter(), beat = 0, next = ctx.currentTime + 0.05;
   soft.type = "lowpass"; soft.frequency.value = 2600;
   soft.connect(master); master.connect(ctx.destination);
   var pluck = function (semi, when, vol) {
@@ -129,13 +150,14 @@ export function startBard() {
   var timer = setInterval(function () {
     if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
     while (next < ctx.currentTime + 0.25) {
-      var bar = BARD[Math.floor(beat / 3) % BARD.length], at = beat % 3;
+      var bar = song.bars[Math.floor(beat / song.beats) % song.bars.length], at = beat % song.beats;
       if (at === 0) pluck(bar[0], next, 0.22);
+      else if (song.roll) pluck(bar[1][(at - 1) % 3], next, 0.11);
       else bar[1].forEach(function (s, i) { pluck(s, next + i * 0.022, 0.07); });
       // a wandering melody, resting on the first time round
-      var m = TUNE[beat % TUNE.length];
-      if (m !== null && Math.floor(beat / TUNE.length) % 2 === 1) pluck(m, next + 0.01, 0.12);
-      next += BEAT; beat++;
+      var m = song.tune[beat % song.tune.length];
+      if (m !== null && Math.floor(beat / song.tune.length) % 2 === 1) pluck(m, next + 0.01, 0.12);
+      next += song.each; beat++;
     }
   }, 60);
   return {

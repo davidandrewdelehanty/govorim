@@ -107,11 +107,10 @@ export default function Muncher() {
   // Music starts on the first tap (phones allow no sound before one).
   var [music, setMusic] = useState(function () { try { return localStorage.getItem("gv_munch_music") !== "0"; } catch (e) { return true; } });
   var stop = useRef(null);
-  // Tension: how near the cat is, the lives already lost, and the level.
-  var away = Math.abs(g.cat % COLS - g.at % COLS) + Math.abs(Math.floor(g.cat / COLS) - Math.floor(g.at / COLS));
-  var heat = Math.max(0, 4 - away) + (3 - Math.max(g.lives, 0)) + Math.min(2, (g.level - 1) * 0.5);
+  // Tension rises with each life lost.
+  var heat = 2 * (3 - Math.max(g.lives, 0));   // only lives lost raise it
   var tune = function (on) {
-    if (on && !stop.current) { stop.current = startTune(); stop.current.level(heat); }
+    if (on && !stop.current) { stop.current = startTune("munch"); stop.current.level(heat); }
     if (!on && stop.current) { stop.current.stop(); stop.current = null; }
   };
   useEffect(function () { return function () { tune(false); }; }, []);

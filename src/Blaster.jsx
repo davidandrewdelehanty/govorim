@@ -28,7 +28,7 @@ export default function Blaster() {
   var [going, setGoing] = useState(false);
   var over = g.lives < 1;
   var [fx, cheer] = useCheer(false);
-  var tune = useTune(Math.min(6, Math.floor(g.score / 40) + (3 - Math.max(0, g.lives))));
+  var tune = useTune(2 * (3 - Math.max(0, g.lives)), "blaster");
   var seen = useRef({ score: 0, lives: 3 });
   useEffect(function () {
     if (g.lives < seen.current.lives) cheer(false);

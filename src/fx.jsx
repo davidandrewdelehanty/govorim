@@ -63,13 +63,13 @@ export function useCheer(balloons) {
 }
 
 // The music. `start` must be called from a tap (phones allow no sound before one).
-export function useTune(heat, climb, maker) {
+export function useTune(heat, song, maker) {
   var [on, setOn] = useState(function () { try { return localStorage.getItem("gv_music") !== "0"; } catch (e) { return true; } });
   var tune = useRef(null), quiet = useRef(false);
   var stop = function () { if (tune.current) { tune.current.stop(); tune.current = null; } };
   var start = function (force) {
     if ((on || force === true) && !tune.current) {
-      tune.current = (maker || startTune)(climb !== false);
+      tune.current = (maker || startTune)(song);
       tune.current.level(heat || 0);
       tune.current.mute(quiet.current);
     }

@@ -22,7 +22,7 @@ export default function Geo() {
   var [typing, setTyping] = useState(false);
   var [text, setText] = useState("");
   var [fx, cheer] = useCheer(true);
-  var tune = useTune(game ? Math.min(6, game.wrong) : 0, false);
+  var tune = useTune(game ? Math.min(6, game.wrong) : 0, "geo");
   useEffect(function () {
     fetch("/geo/russia.json").then(function (r) { return r.json(); })
       .then(function (m) { setMap(m); setGame({ list: deal(m.cities), i: 0, right: 0, wrong: 0, picked: null }); }, function () { setMap(false); });

@@ -78,8 +78,9 @@ export default function Trail() {
   var [s, setS] = useState(null);
   var [english, setEnglish] = useState(false);
   var [fx, cheer] = useCheer(true);
-  var heat = !s ? 0 : Math.min(6, (s.health < 60 ? 1 : 0) + (s.health < 30 ? 2 : 0) + (s.food < 30 ? 1 : 0) + Math.floor(s.days / 25) + Math.floor(s.km / 3500));
-  var tune = useTune(heat);
+  // Each step nearer to losing raises it: health falling, food gone, winter near.
+  var heat = !s ? 0 : Math.min(6, (s.health < 75) + (s.health < 50) + (s.health < 25) + (s.food <= 0) + (s.days > 60) + (s.days > 75));
+  var tune = useTune(heat, "trail");
   var say = function (ru, en, small) {
     return (
       <div style={{ margin: "8px 0" }}>
