@@ -17219,6 +17219,9 @@ export default function App() {
         {!termDrill && card("Numbers by ear",
           "Hear a number in Russian and type it in digits, from twenty up to a million.",
           function(){ setGame("numbers"); })}
+        {!termDrill && card("\u0427\u0438\u0441\u043b\u043e\u0435\u0434",
+          "A maths game in Russian: eat the numbers that fit the rule and keep away from the cat.",
+          function(){ setGame("munch"); })}
       </>
     );
   };

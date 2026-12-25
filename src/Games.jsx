@@ -1,6 +1,7 @@
 // Word and number games for the Exercises page. No outside word lists: the word
 // games draw on the reader's own saved words, and the numbers are made on the spot.
 import { useEffect, useRef, useState } from "react";
+import Muncher from "./Muncher.jsx";
 
 var ABC = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя".split("");
 var LIVES = 6;
@@ -222,7 +223,7 @@ function Numbers({ getVoice }) {
   );
 }
 
-export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear" };
+export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", munch: "Числоед" };
 
 export default function Games({ game, vocab, getVoice, onBack }) {
   var words = gameWords(vocab);
@@ -233,6 +234,7 @@ export default function Games({ game, vocab, getVoice, onBack }) {
         <button className="ab" onClick={onBack}>← Back</button>
       </div>
       {game === "numbers" ? <Numbers getVoice={getVoice} />
+        : game === "munch" ? <Muncher />
         : !words.length ? <div style={col}>Save some words while you read and they will turn up here.</div>
         : game === "hang" ? <Hangman words={words} />
         : <Scramble words={words} />}
