@@ -14,6 +14,7 @@ import { dayKey, dayMet, bump as bumpStats, bumpBook as bumpStatsBook, streaks, 
 import { AnnotLayer, HL_COLORS, INK_COLORS, annotId } from "./annotations.jsx";
 import { readUiLang, saveUiLang, applyUiLang, trUi } from "./uilang.js";
 import FAMOUS_FILES from "./famous.js";
+import Games, { gameWords } from "./Games.jsx";
 import { authorInfo, authorSrc, authorCropStyle, AUTHOR_EN } from "./authors.js";
 import IMAGE_MAP from "./image-map.json";
 import COURSE_PICS from "./course-pictures.json";
@@ -12923,6 +12924,7 @@ export default function App() {
   // Which page of "Vocab and Exercises" is open: the words, or the Grammar
   // reference and its verb practice (it was a tab of its own).
   var [vocabSec, setVocabSec] = useState("exercises");    // "exercises" | "words" | "grammar"
+  var [game, setGame] = useState(null);   // "hang" | "scramble" | "numbers" | null
   var [vocabDrill, setVocabDrill] = useState(null);   // "decl" | "conj" | "cases" | null
   var [fd, setFd] = useState(null);                   // { kind, q, input, checked, right, n, nRight, busy, err }
   var fdSeq = useRef(0);
@@ -17150,7 +17152,7 @@ export default function App() {
     var one = function(key, label) {
       return (
         <button type="button" role="tab" aria-selected={tab === "vocab" && vocabSec === key} className={"fq-tab" + (tab === "vocab" && vocabSec === key ? " on" : "")}
-          onClick={function(){ setTab("vocab"); setVocabSec(key); if (key === "grammar") { getVerbIdx(); loadExamples(); } }}>{label}</button>
+          onClick={function(){ setTab("vocab"); setGame(null); setVocabSec(key); if (key === "grammar") { getVerbIdx(); loadExamples(); } }}>{label}</button>
       );
     };
     return (
@@ -17215,6 +17217,15 @@ export default function App() {
         {!termDrill && card("Case drills",
           "Sentences from every book in the library with one word missing: pick its right case from four. Right answers count on the leaderboard.",
           openCaseDrills)}
+        {!termDrill && card("Hangman",
+          gameWords(vocab).length ? "Guess one of your saved words a letter at a time, with its meaning as the clue." : "Guess your saved words a letter at a time \u2014 save some words while you read and it opens here.",
+          function(){ setGame("hang"); }, !gameWords(vocab).length)}
+        {!termDrill && card("Word scramble",
+          gameWords(vocab).length ? "The letters of a saved word, shuffled. Put them back in order." : "Unshuffle your saved words \u2014 save some words while you read and it opens here.",
+          function(){ setGame("scramble"); }, !gameWords(vocab).length)}
+        {!termDrill && card("Numbers by ear",
+          "Hear a number in Russian and type it in digits, from twenty up to a million.",
+          function(){ setGame("numbers"); })}
       </>
     );
   };
@@ -28405,7 +28416,13 @@ quizMode ? (
           // This tab shows only the words of the language being studied.
           return (
           <div className="panel">
-            {vocabReviewing ? reviewPanel(vocab, learned) : vocabSec === "exercises" ? (
+            {vocabReviewing ? reviewPanel(vocab, learned) : (vocabSec === "exercises" && game) ? (
+              <>
+                {vocabSecTabs()}
+                <Games game={game} vocab={vocab} onBack={function(){ setGame(null); }}
+                  getVoice={function(){ return voiceRef.current || pickRussianVoice(); }} />
+              </>
+            ) : vocabSec === "exercises" ? (
               // ── The exercises: the first thing on the page ──────────────
               <>
                 {vocabSecTabs()}
