@@ -1528,6 +1528,62 @@ function ChapterVideo(props) {
     var p = player.current; if (!p) return;
     try { playing ? p.pauseVideo() : p.playVideo(); } catch (e) {}
   };
+  // Autoscroll: glide the page between the paragraphs' jump points while the
+  // recording plays. Off until the reader asks for it.
+  var [follow, setFollow] = useState(function() {
+    try { return localStorage.getItem("gv_follow") === "1"; } catch (e) { return false; }
+  });
+  var holdUntil = useRef(0);
+  var canFollow = !!(props.marks && Object.keys(props.marks).length);
+  // The reader scrolling or tapping the page takes it back for a few seconds.
+  useEffect(function() {
+    if (!follow || !canFollow) return;
+    var hold = function(e) {
+      if (e.target && e.target.closest && e.target.closest(".chvid-dock")) return;
+      holdUntil.current = Date.now() + 6000;
+    };
+    var names = ["wheel", "touchstart", "touchmove", "mousedown", "keydown"];
+    names.forEach(function(n){ window.addEventListener(n, hold, { passive: true, capture: true }); });
+    return function(){ names.forEach(function(n){ window.removeEventListener(n, hold, { capture: true }); }); };
+  }, [follow, canFollow]);
+  useEffect(function() {
+    if (!follow || !canFollow || !playing || Date.now() < holdUntil.current) return;
+    var btns = Array.prototype.filter.call(document.querySelectorAll(".pjump[data-sec]"),
+      function(el){ return el.getClientRects().length > 0; });
+    if (!btns.length) return;
+    var at = -1, lastPi = -1;
+    for (var i = 0; i < btns.length; i++) {
+      if (Number(btns[i].dataset.sec) <= pos) at = i;
+      lastPi = Math.max(lastPi, Number(btns[i].dataset.pi));
+    }
+    // The reading has moved on to the next page of the chapter.
+    var later = Object.keys(props.marks).filter(function(k){ return Number(k) > lastPi; })
+      .map(function(k){ return props.marks[k]; });
+    if (later.length && pos >= Math.min.apply(null, later)) { if (props.onPastPage) props.onPastPage(); return; }
+    if (at < 0) return;
+    var cur = btns[at], next = btns[at + 1];
+    var y = cur.getBoundingClientRect().top;
+    if (next) {
+      var t0 = Number(cur.dataset.sec), t1 = Number(next.dataset.sec);
+      if (t1 > t0) y += (next.getBoundingClientRect().top - y) * Math.min(1, (pos - t0) / (t1 - t0));
+    }
+    var box = cur.parentElement;
+    while (box && box !== document.body &&
+           !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    if (box === document.body) box = null;
+    var top = box ? Math.max(0, box.getBoundingClientRect().top) : 0;
+    var bottom = box ? Math.min(window.innerHeight, box.getBoundingClientRect().bottom) : window.innerHeight;
+    // On a phone the player is pinned over the top of the text.
+    var px = cur.parentElement.getBoundingClientRect();
+    Array.prototype.forEach.call(document.querySelectorAll(".chvid-dock .chvid, .chvid-dock .chvid-scrub"), function(el){
+      var r = el.getBoundingClientRect();
+      if (r.height && r.left < px.right && r.right > px.left && r.bottom > top && r.bottom < bottom * 0.75) top = r.bottom;
+    });
+    var delta = y - (top + (bottom - top) * 0.3);
+    if (Math.abs(delta) < 8) return;
+    try { (box || window).scrollBy({ top: delta, behavior: "smooth" }); } catch (e) {}
+  }, [pos, playing, follow, canFollow]);
+
   return (
     <>
       <div className={"chvid" + (mini ? " mini" : "")} ref={host} />
@@ -1558,6 +1614,14 @@ function ChapterVideo(props) {
           <button type="button" onClick={function(){ seek(rel + 15); }}
             title="Forward 15 seconds" aria-label="Forward 15 seconds">15↻</button>
           <span className="t">{fmtClock(shown)}<span className="sep">/</span>{fmtClock(span)}</span>
+          {canFollow && (
+            <button type="button" className={"vid-follow" + (follow ? " on" : "")}
+              onClick={function(){
+                var v = !follow; setFollow(v); holdUntil.current = 0;
+                try { localStorage.setItem("gv_follow", v ? "1" : "0"); } catch (e) {}
+              }}
+              title="Scroll the page along with the recording" aria-pressed={follow}>⇅ Autoscroll{follow ? " on" : ""}</button>
+          )}
           {/* Hides the picture and keeps the transport. A staged performance is
               meant to be watched; a narrated reading is not, and its player is
               just a rectangle taking room from the page. */}
@@ -5454,7 +5518,7 @@ export default function App() {
   var startMatch = function(pool, more) {
     var own = Array.isArray(pool) ? pool : null;      // a course's own cards, not the vocabulary
     var words = own ? own.filter(function(v){ return v && v.ru && v.en; })
-      : dropCommonWords(vocabL, function(v){ return v && v.ru; }).filter(cardReviewable);
+      : dropCommonWords(practiceL, function(v){ return v && v.ru; }).filter(cardReviewable);
     if (words.length < 4) { alert(own ? "The match game needs at least four cards." : "The match game needs at least four saved words with an English meaning."); return; }
     var now = Date.now();
     var shuf = function(a){ a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
@@ -7687,6 +7751,30 @@ export default function App() {
   // The saved words of the language being studied (see isEnVocab).
   var vocabL = vocab.filter(function(v){ return isEnVocab(v) === (targetLang === "en"); });
   var learnedL = learned.filter(function(v){ return isEnVocab(v) === (targetLang === "en"); });
+  // Practice can be held to common words: 0 means every saved word, otherwise
+  // only those ranked this high in public/vocab/top5000.json.
+  var [freqMax, setFreqMax] = useState(function(){ try { return Number(localStorage.getItem("gv_freq_max")) || 0; } catch (e) { return 0; } });
+  var [freqRank, setFreqRank] = useState(null);
+  useEffect(function(){
+    try { localStorage.setItem("gv_freq_max", String(freqMax)); } catch (e) {}
+    if (!freqMax || freqRank) return;
+    fetch("/vocab/top5000.json")
+      .then(function(r){ return r.json(); })
+      .then(function(list){
+        var m = {};
+        list.forEach(function(w, i){ m[w] = i + 1; });
+        setFreqRank(m);
+      })
+      .catch(function(){});
+  }, [freqMax]);
+  var inRange = function(v) {
+    if (!freqMax || !freqRank) return true;
+    // An aspect pair is saved as two verbs; either one being common counts.
+    return String((v && v.ru) || "").normalize("NFD").replace(/\u0301/g, "").normalize("NFC")
+      .toLowerCase().replace(/\u0451/g, "\u0435").split(/[\/,;(]/)
+      .some(function(w){ return freqRank[w.trim()] <= freqMax; });
+  };
+  var practiceL = vocabL.filter(inRange);
   // In Read in English mode a book is shown under its English name.
   var shownTitle = function(book) {
     if (!book) return "";
@@ -12950,7 +13038,7 @@ export default function App() {
       seen[w] = 1;
       list.push({ ru: w, en: String(en || "").split(/;|,/)[0].trim() });
     };
-    vocabL.forEach(function(v){
+    practiceL.forEach(function(v){
       if (!v || !v.ru) return;
       var ok = kind === "decl" ? fdIsNoun(v.pos) : isVerbPos(v.pos, v.aspect);
       if (ok) String(v.ru).split(/\s*\/\s*/).forEach(function(w){ add(own, w, v.en); });
@@ -12960,7 +13048,8 @@ export default function App() {
       if (!e || e[2] !== (kind === "decl" ? "noun" : "verb")) return;
       String(k).split(/\s*\/\s*/).forEach(function(w){ add(common, w, ""); });
     });
-    return { own: own, common: common };
+    // Held to common words, the drill uses the reader's own saved words and nothing else.
+    return { own: own, common: freqMax ? [] : common };
   };
   var fdPickWord = function(lists) {
     var from = lists.own.length && (Math.random() < 0.7 || !lists.common.length) ? lists.own : lists.common;
@@ -13135,7 +13224,7 @@ export default function App() {
   var fdMakeDecl = function() {
     return fdBank().then(async function(bank){
       var lists = fdWords("decl", bank);
-      if (!lists.own.length && !lists.common.length) return { err: "No nouns to practise with yet." };
+      if (!lists.own.length && !lists.common.length) return { err: freqMax ? "None of your saved nouns are in the top " + freqMax + " words. Choose All my words." : "No nouns to practise with yet." };
       var reached = false;
       for (var tries = 0; tries < 6; tries++) {
         var w = fdPickWord(lists);
@@ -13189,7 +13278,7 @@ export default function App() {
   var fdMakeConj = function() {
     return fdBank().then(async function(bank){
       var lists = fdWords("conj", bank);
-      if (!lists.own.length && !lists.common.length) return { err: "No verbs to practise with yet." };
+      if (!lists.own.length && !lists.common.length) return { err: freqMax ? "None of your saved verbs are in the top " + freqMax + " words. Choose All my words." : "No verbs to practise with yet." };
       var reached = false;
       for (var tries = 0; tries < 6; tries++) {
         var w = fdPickWord(lists);
@@ -14794,9 +14883,9 @@ export default function App() {
     // Known-words stoplist first: saved words that are among the ~500 most
     // common are never quizzed. They stay in the vocab list (still visible,
     // still usable in chat practice) — they just aren't tested.
-    var notCommon = own ? null : dropCommonWords(vocabL, function(v){ return v && v.ru; });
+    var notCommon = own ? null : dropCommonWords(practiceL, function(v){ return v && v.ru; });
     var quizVocab = own || notCommon.filter(cardReviewable);
-    var commonSkipped = own ? 0 : vocabL.length - notCommon.length;
+    var commonSkipped = own ? 0 : practiceL.length - notCommon.length;
 
     // Group vocab by normalized pos. A word needs `en` (the English meaning to
     // quiz on) and `pos` (so we can find same-category distractors) to qualify.
@@ -14820,7 +14909,7 @@ export default function App() {
       if (own) { alert("Not enough cards to make a quiz."); return; }
       var near = biggest > 0 ? (" Your largest group is " + biggestType + " with " + biggest + ".") : "";
       var common = commonSkipped > 0 ? (" (" + commonSkipped + " saved word(s) were skipped because they're on your known-words list.)") : "";
-      alert("A quiz needs at least 10 saved words of the same part of speech (for example, 10 nouns or 10 verbs), each with an English meaning." + near + common + " Keep adding words!");
+      alert("A quiz needs at least 10 saved words of the same part of speech (for example, 10 nouns or 10 verbs), each with an English meaning." + near + common + (freqMax ? " Practice is limited to the top " + freqMax + " words; choose All words to use every saved word." : " Keep adding words!"));
       return;
     }
 
@@ -15290,8 +15379,8 @@ export default function App() {
     });
   };
   var dueNow = useMemo(function(){
-    return dueWords(dropCommonWords(vocabL, function(v){ return v && v.ru; }).filter(function(v){ return v && v.en && v.pos && cardReviewable(v); }), Date.now()).length;
-  }, [vocab, targetLang]);
+    return dueWords(dropCommonWords(practiceL, function(v){ return v && v.ru; }).filter(function(v){ return v && v.en && v.pos && cardReviewable(v); }), Date.now()).length;
+  }, [vocab, targetLang, freqMax, freqRank]);
 
   // Badges — see computeBadges. The toast announces one the moment it is
   // earned. The first time a device works them out, everything already
@@ -16181,7 +16270,7 @@ export default function App() {
         var isByline = !!(curChapter && curChapter.bylineIdx && curChapter.bylineIdx.indexOf(entry.chIdx) !== -1);
         var noMarks = midStanza || isByline || !!(curChapter && curChapter.titleIdx && curChapter.titleIdx.indexOf(entry.chIdx) !== -1);
         var jumpBtn = (!noMarks && typeof jumpSec === "number") ? (
-          <button className="pjump" type="button" data-annot-keep=""
+          <button className="pjump" type="button" data-annot-keep="" data-sec={jumpSec} data-pi={entry.chIdx}
             title={"Play from here — " + fmtClock(jumpSec - (curChapter.youtubeStart || 0))}
             aria-label="Play the recording from this paragraph"
             onClick={function(e){
@@ -17177,7 +17266,8 @@ export default function App() {
         </button>
       );
     };
-    var none = !termDrill && vocab.length === 0;
+    var pool = vocab.filter(inRange);
+    var none = !termDrill && pool.length === 0;
     return (
       <>
         {card("Multiple Choice Quiz",
@@ -17211,11 +17301,11 @@ export default function App() {
           "Sentences from every book in the library with one word missing: pick its right case from four. Right answers count on the leaderboard.",
           openCaseDrills)}
         {!termDrill && card("Hangman",
-          gameWords(vocab).length ? "Guess one of your saved words a letter at a time, with its meaning as the clue." : "Guess your saved words a letter at a time \u2014 save some words while you read and it opens here.",
-          function(){ setGame("hang"); }, !gameWords(vocab).length)}
+          gameWords(pool).length ? "Guess one of your saved words a letter at a time, with its meaning as the clue." : "Guess your saved words a letter at a time \u2014 save some words while you read and it opens here.",
+          function(){ setGame("hang"); }, !gameWords(pool).length)}
         {!termDrill && card("Word scramble",
-          gameWords(vocab).length ? "The letters of a saved word, shuffled. Put them back in order." : "Unshuffle your saved words \u2014 save some words while you read and it opens here.",
-          function(){ setGame("scramble"); }, !gameWords(vocab).length)}
+          gameWords(pool).length ? "The letters of a saved word, shuffled. Put them back in order." : "Unshuffle your saved words \u2014 save some words while you read and it opens here.",
+          function(){ setGame("scramble"); }, !gameWords(pool).length)}
         {!termDrill && card("Numbers by ear",
           "Hear a number in Russian and type it in digits, from twenty up to a million.",
           function(){ setGame("numbers"); })}
@@ -17860,6 +17950,8 @@ quizMode ? (
         .chvid-scrub button{flex:none;min-width:38px;padding:5px 8px;font-size:12px;line-height:1.2;
           background:rgba(255,255,255,.55);border:1px solid rgba(42,31,20,.16);border-radius:7px;
           color:rgba(42,31,20,.8);cursor:pointer;font-family:'IBM Plex Sans',sans-serif;transition:all .12s}
+        .chvid-scrub{flex-wrap:wrap}
+        .chvid-scrub button.vid-follow.on{background:#2a1f14;color:#fff}
         .chvid-scrub button:hover{background:rgba(42,31,20,.18);border-color:rgba(42,31,20,.45);color:#000}
         .chvid-scrub input[type=range]{flex:1 1 auto;min-width:60px;height:24px;accent-color:#2a1f14;cursor:pointer}
         .chvid-scrub .t{flex:none;font-size:12px;color:rgba(42,31,20,.6);white-space:nowrap;
@@ -27476,6 +27568,8 @@ quizMode ? (
                               start={curChapter.youtubeStart}
                               end={curChapter.youtubeEnd}
                               ctrl={ytCtrlRef}
+                              marks={paraSync}
+                              onPastPage={function(){ if (pidx < totalPages - 1) setPidx(pidx + 1); }}
                               book={bookMeta.title || ""}
                               title={curChapter.heading || bookMeta.title || "Video"} />
                             {/* `dubbed` marks videos with a YouTube English
@@ -28402,7 +28496,7 @@ quizMode ? (
             {vocabReviewing ? reviewPanel(vocab, learned) : (vocabSec === "exercises" && game) ? (
               <>
                 {vocabSecTabs()}
-                <Games game={game} vocab={vocab} onBack={function(){ setGame(null); }}
+                <Games game={game} vocab={vocab.filter(inRange)} onBack={function(){ setGame(null); }}
                   getVoice={function(){ return voiceRef.current || pickRussianVoice(); }} />
               </>
             ) : vocabSec === "exercises" ? (
@@ -28420,6 +28514,16 @@ quizMode ? (
                       ? (dueNow + " of your " + vocab.length + " saved words " + (dueNow === 1 ? "is" : "are") + " due for review.")
                       : ("Nothing is due right now \u2014 a session will drill your " + Math.min(8, vocab.length) + " least-secure words.")}
                   </p>
+                  <label style={{display:"flex",justifyContent:"center",alignItems:"center",gap:10,fontSize:14,flexWrap:"wrap"}}>
+                    Practise with
+                    <select className="lib-len" value={freqMax} onChange={function(e){ setFreqMax(Number(e.target.value)); }}>
+                      <option value={0}>All my words</option>
+                      <option value={1000}>Only the top 1,000 words</option>
+                      <option value={3000}>Only the top 3,000 words</option>
+                      <option value={5000}>Only the top 5,000 words</option>
+                    </select>
+                    {freqMax > 0 && freqRank && <span style={{fontSize:12,color:"rgba(0,0,0,.55)"}}>{practiceL.length} of your {vocabL.length} saved words</span>}
+                  </label>
                   {menuCards(vocab)}
                   {COURSE_OUTLINE.length > 0 && (
                     <button onClick={function(){ setTab("courses"); }}
