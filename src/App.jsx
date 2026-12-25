@@ -24860,7 +24860,7 @@ quizMode ? (
               <p className="sde">
                 {targetLang === "en"
                   ? "The books readers studying English open most. Tap one to start reading it."
-                  : "Every book in the library, ranked by how many times it has been opened. Tap one to start reading it."}
+                  : "Russian literature in the original, ranked by how many readers have opened it. Tap one to start reading it."}
               </p>
               {(function(){
                 if (!libReads) {
@@ -24871,19 +24871,16 @@ quizMode ? (
                 // who each opened it once. The figures themselves are not
                 // shown — the order is the answer.
                 var opensAll = libReads.readers || libReads.opens || {};
-                // Two lists. Opens made while studying English are counted
-                // under "en:" + the filename; the English library's own books
-                // were only ever opened in English mode, so their older plain
-                // counts belong to the English list too.
-                var enModeR = targetLang === "en";
-                var opens = {};
-                Object.keys(opensAll).forEach(function(k){
-                  if (k.indexOf("en:") === 0) {
-                    if (enModeR) opens[k.slice(3)] = (opens[k.slice(3)] || 0) + (opensAll[k] || 0);
-                    return;
-                  }
-                  if (enModeR === !!enLibFiles[k]) opens[k] = (opens[k] || 0) + (opensAll[k] || 0);
-                });
+                var opens = opensAll;
+                // Literature first written in Russian: no translations, and
+                // nothing from the textbook, speech, history, philosophy,
+                // religion or modern-documents shelves.
+                var LITERARY = ["Novels", "Novellas", "Short Stories", "Poetry", "Plays",
+                                "Theatrical Performances", "Fairytales"];
+                var isRussianLit = function(b) {
+                  return LITERARY.indexOf(b.category) !== -1 && !b.enAuthor && b.lang !== "en" &&
+                         (b.alsoIn || []).indexOf("Translations") === -1;
+                };
                 // Only the library's own books. A reader's own file never
                 // reaches this counter — only loadPresetBook reports an open —
                 // and looking each counted name up in the catalogue makes that
@@ -24898,26 +24895,11 @@ quizMode ? (
                            author: b ? shownAuthor(b) : "",
                            n: opens[fn] || 0 };
                 }).filter(function(r){
-                  return r.n > 0 && r.book;
+                  return r.n > 0 && r.book && isRussianLit(r.book);
                 }).sort(function(a, b){
-                  return b.n - a.n || String(a.title).localeCompare(String(b.title), enModeR ? "en" : "ru");
+                  return b.n - a.n || String(a.title).localeCompare(String(b.title), "ru");
                 });
                 var total = rows.reduce(function(n, r){ return n + r.n; }, 0);
-                var songCounts = libReads.songs || {};
-                var songRows = [], songSeen = {};
-                // The songs are Russian: not on the English list.
-                (enModeR ? [] : (musicData || [])).forEach(function(ar){
-                  (ar.songs || []).forEach(function(sg){
-                    var id = sg.youtube || "";
-                    var n = songCounts[id] || 0;
-                    // Once per video: the same recording can be listed under
-                    // two artists, and the count belongs to the video.
-                    if (!n || !id || songSeen[id]) return;
-                    songSeen[id] = true;
-                    songRows.push({ id: id, title: sg.title, artist: ar.artist, n: n });
-                  });
-                });
-                songRows.sort(function(a, b){ return b.n - a.n; });
                 var openBook = function(book){
                   if (bookLoading !== null) return;
                   // The reader lives on the Reading tab, so the tab has to
@@ -24952,27 +24934,6 @@ quizMode ? (
                         );
                       })}
                     </ol>
-                    {songRows.length > 0 && (
-                      <>
-                        <div className="lib-reads-h" style={{marginTop:26}}>
-                          <span>And on the Music shelf</span>
-                          <span className="lib-reads-sub">most played</span>
-                        </div>
-                        <ol className="lib-reads-list">
-                          {songRows.slice(0, 20).map(function(r, i){
-                            return (
-                              <li key={r.id}>
-                                <button type="button" className="lib-read-row"
-                                  onClick={openMusicShelf}>
-                                  <span className="rk">{i + 1}</span>
-                                  <span className="tt">{r.title}<span className="au">{r.artist}</span></span>
-                                </button>
-                              </li>
-                            );
-                          })}
-                        </ol>
-                      </>
-                    )}
                     <p className="lib-reads-note">
                       Each reader counts once per book, however often they come back to it —
                       with an account or without one. Books you open from your own machine
