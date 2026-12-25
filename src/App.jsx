@@ -13,6 +13,7 @@ import { dayKey, dayMet, bump as bumpStats, bumpBook as bumpStatsBook, streaks, 
          totals as statsTotals, keyToDate, GOAL_WORDS, GOAL_CARDS } from "./stats.js";
 import { AnnotLayer, HL_COLORS, INK_COLORS, annotId } from "./annotations.jsx";
 import { readUiLang, saveUiLang, applyUiLang, trUi } from "./uilang.js";
+import FAMOUS_FILES from "./famous.js";
 import { authorInfo, authorSrc, authorCropStyle, AUTHOR_EN } from "./authors.js";
 import IMAGE_MAP from "./image-map.json";
 import COURSE_PICS from "./course-pictures.json";
@@ -50,6 +51,15 @@ import { BookMaps } from "./bookmaps.jsx";
 // public build to reach private data by mistake.
 var SITE_MODE = (typeof __SITE_MODE__ !== "undefined" ? __SITE_MODE__ : "private");
 var IS_PUBLIC_SITE = SITE_MODE === "public";
+// Browsing shows only these, every fairytale and Soviet speech (and admin-only
+// books); search reaches everything.
+var FAMOUS = {};
+FAMOUS_FILES.forEach(function(f){ FAMOUS[f] = true; });
+var isFamous = function(b){
+  return !!b && (!!FAMOUS[b.filename] || !!b.restricted || b.category === "Fairytales" ||
+                 (b.alsoIn || []).indexOf("Fairytales") !== -1 ||
+                 b.category === "Speeches by Soviet Leaders" || /^сказ(к|оч)/i.test(b.title || ""));
+};
 // Robot narration is off everywhere. The reader streams real recordings
 // only; where a book has none, it stays a text. Every speechSynthesis call
 // site is guarded by this, so flipping it back to true restores the feature
@@ -7698,6 +7708,9 @@ export default function App() {
     if (book.enAuthor) return String(book.enAuthor).replace(/\s*\(tr\.[^)]*\)\s*$/, "").trim();
     var info = authorInfo(a);
     return AUTHOR_EN[a] || (info && info.name) || a;
+  };
+  var englishNames = function(book) {
+    return (book.enTitle || "") + " " + (enAuthorName(book) || "");
   };
   var shownAuthor = function(book, fallback) {
     if (targetLang === "en" && book) return enAuthorName(book) || fallback;
@@ -17136,8 +17149,8 @@ export default function App() {
   var vocabSecTabs = function() {
     var one = function(key, label) {
       return (
-        <button type="button" role="tab" aria-selected={vocabSec === key} className={"fq-tab" + (vocabSec === key ? " on" : "")}
-          onClick={function(){ setVocabSec(key); if (key === "grammar") { getVerbIdx(); loadExamples(); } }}>{label}</button>
+        <button type="button" role="tab" aria-selected={tab === "vocab" && vocabSec === key} className={"fq-tab" + (tab === "vocab" && vocabSec === key ? " on" : "")}
+          onClick={function(){ setTab("vocab"); setVocabSec(key); if (key === "grammar") { getVerbIdx(); loadExamples(); } }}>{label}</button>
       );
     };
     return (
@@ -17145,6 +17158,10 @@ export default function App() {
         {one("exercises", "Exercises")}
         {one("words", "My words")}
         {targetLang !== "en" && one("grammar", "Grammar")}
+        {COURSE_OUTLINE.length > 0 && (
+          <button type="button" role="tab" aria-selected={tab === "courses"} className={"fq-tab" + (tab === "courses" ? " on" : "")}
+            onClick={function(){ setTab("courses"); }}>Courses</button>
+        )}
       </div>
     );
   };
@@ -17705,6 +17722,11 @@ quizMode ? (
         .lib-search:focus{outline:none;border-color:rgba(42,31,20,.5);background:rgba(42,31,20,.08)}
         .lib-search::placeholder{color:rgba(42,31,20,.4)}
         .lib-cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+        /* Shelves first, then the search bar, then everything else in source order. */
+        .lib-block{display:flex;flex-direction:column}
+        .lib-block>.lib-cats{order:-2}
+        .lib-block>.lib-filters{order:-1}
+        .lib-block>.lib-quick{order:1;margin-top:18px}
         .lib-cat-chip{padding:8px 15px;border-radius:999px;border:1px solid rgba(42,31,20,.16);background:rgba(42,31,20,.04);color:rgba(42,31,20,.8);font-family:'Literata',serif;font-size:14px;cursor:pointer;transition:all .15s;display:inline-flex;align-items:center;gap:7px;line-height:1}
         .lib-cat-chip:hover{background:rgba(42,31,20,.14);border-color:rgba(42,31,20,.4);transform:translateY(-1px)}
         .lib-cat-chip.on{background:rgba(42,31,20,.18);border-color:rgba(42,31,20,.6);color:#000;font-weight:600}
@@ -24592,7 +24614,7 @@ quizMode ? (
               short to begin with — they sit beside the name now and the page
               gets the height back. */}
           <div className="tabs">
-            {["my","chat","courses","ranked","leaders","vocab","quotes","forum"].filter(function(t){
+            {["my","chat","ranked","leaders","vocab","quotes","forum"].filter(function(t){
               if (t === "forum") return FORUM_ENABLED;
               // (Grammar is a page of the Vocab tab now; Music a shelf of the
               // library.)
@@ -24602,7 +24624,7 @@ quizMode ? (
               return true;
             }).map(function(t){
               return (
-                <button key={t} className={"tab"+(tab===t?" on":"")} onClick={function(){
+                <button key={t} className={"tab"+(tab===t||(t==="vocab"&&tab==="courses")?" on":"")} onClick={function(){
                   // The Reading tab always lands on the "Open a Russian book"
                   // library page, not on whatever book was left open. The
                   // chapters state is kept, so the Resume-at-bookmark button
@@ -25407,9 +25429,7 @@ quizMode ? (
                     else, which read as though that book WAS the page. It has
                     its own resume button below; that is where it belongs. */}
                 <h1 className="sti">The library</h1>
-                <p className="sde">{grpPicking
-                  ? "Tap the book the group will read — any title here, performances included."
-                  : "Russian classics with a narrator, an English translation beside the text, and a dictionary under every word."}</p>
+                {grpPicking && <p className="sde">Tap the book the group will read — any title here, performances included.</p>}
                 {/* The reader's own record, for signed-in readers: streak, the
                     week, the year, and the slow counts. Guests have nothing
                     that persists between devices, so they get the library. */}
@@ -25434,41 +25454,6 @@ quizMode ? (
                     that makes this reader useful — the dictionary under every
                     word, the saved vocabulary, the reading record — works just
                     as well on a book the reader brings themselves. */}
-                {/* Reading with other people. */}
-                {!grpPicking && (
-                <button className="own-entry grp-entry" onClick={openGroupReads}>
-                  <span className="own-entry-t">Group Reads</span>
-                  <span className="own-entry-s">
-                    {grp
-                      ? <>You are in «{grp.name}», reading {grp.title}. Open it, or find another group.</>
-                      : <>Read a book together: highlights and notes shared with everyone in the
-                          group as they make them. Start a group, or join one that is already reading.</>}
-                  </span>
-                </button>
-                )}
-                <button className="own-entry" onClick={function(){
-                  if (grpPicking) { startGroupPick("own"); return; }
-                  setMode("ownbook"); setGrpErr("");
-                }}>
-                  <span className="own-entry-t">{grpPicking ? "Use your own book instead" : "Use your own book"}</span>
-                  <span className="own-entry-s">
-                    {grpPicking
-                      ? <>A file from this device, read by the whole group — everyone who joins opens
-                          their own copy of the very same file.</>
-                      : <>Open an EPUB, FB2, PDF or text file from this device and read it
-                          here, with a recording of your choosing beside it. Nothing is
-                          uploaded — the file is read in your browser and stays there.</>}
-                  </span>
-                </button>
-                {!grpPicking && !homeAdded && isPhoneOrTablet() && (
-                  <button className="own-entry" onClick={function(){ setHomeOpen(true); }}>
-                    <span className="own-entry-t">Put {SITE_NAME} on your phone</span>
-                    <span className="own-entry-s">
-                      Add it to the home screen and it opens like an app — full screen, no address
-                      bar, one tap from where you left off. Nothing to install from a store.
-                    </span>
-                  </button>
-                )}
                 <div id="read-now" style={{width:"100%",maxWidth:500,display:"flex",flexDirection:"column",gap:10,scrollMarginTop:12}}>
                   {chapters.length > 0 && !grpPicking ? (
                     <>
@@ -25499,12 +25484,12 @@ quizMode ? (
                       across both titles and authors. Books are grouped by category;
                       uploads show in their own "My Uploads" section at the top. */}
                   {(presetBooks.length > 0) && (
-                    <div style={{marginTop:18,paddingTop:18,borderTop:"1px solid rgba(210,197,175,.1)",width:"100%"}}>
+                    <div className="lib-block" style={{marginTop:18,paddingTop:18,borderTop:"1px solid rgba(210,197,175,.1)",width:"100%"}}>
                       {/* Quick pick dropdown — for users who know exactly which book they want
                           and prefer not to scroll through the card grid below. Lives alongside
                           the card grid; both stay in sync via the same data source. */}
                       {presetBooks.length > 0 && (
-                        <div style={{marginBottom:18}}>
+                        <div className="lib-quick" style={{marginBottom:18}}>
                           <div className="slbl" style={{marginBottom:8,textAlign:"left"}}>Quick pick</div>
                           <select
                             className="quickpick"
@@ -25544,7 +25529,7 @@ quizMode ? (
                                 ? "With translation and recording — choose a book…"
                                 : "Choose a book from the library…"}
                             </option>
-                            <option value="__all__">View the entire library — every book, as a list</option>
+                            <option value="__all__">View the best-known works, as a list</option>
                             <option value="__enaudio__">
                               {quickEnAudio
                                 ? "Show every book again"
@@ -25558,6 +25543,7 @@ quizMode ? (
                               // has the room for it.
                               var groups = {};
                               presetBooks.forEach(function(book, idx) {
+                                if (!isFamous(book)) return;
                                 // Mirrors the grid's filter: a book hidden below is
                                 // hidden here too, or the two lists disagree about
                                 // what the library contains.
@@ -25845,7 +25831,7 @@ quizMode ? (
                             if (libEn === "en" ? !hasEn : hasEn) return false;
                           }
                           if (!q) return true;
-                          var hay0 = ((book.title || "") + " " + (book.author || "") + " " + (book.filename || "")).toLowerCase();
+                          var hay0 = ((book.title || "") + " " + (book.author || "") + " " + englishNames(book) + " " + (book.filename || "")).toLowerCase();
                           return hay0.indexOf(q) !== -1;
                         };
                         // Author counts are taken before the author filter is applied,
@@ -25868,7 +25854,7 @@ quizMode ? (
                           if (!matchesBase(book)) return false;
                           if (libAuthor && !q && authorKeyOf(book) !== libAuthor) return false;
                           if (!q) return true;
-                          var hay = ((book.title || "") + " " + (book.author || "") + " " + (book.filename || "")).toLowerCase();
+                          var hay = ((book.title || "") + " " + (book.author || "") + " " + englishNames(book) + " " + (book.filename || "")).toLowerCase();
                           return hay.indexOf(q) !== -1;
                         };
                         // Filter uploaded books
@@ -25905,7 +25891,8 @@ quizMode ? (
                             !/Neither column is the original/.test(book.translationNote || "");
                         };
                         presetBooks.forEach(function(book, idx) {
-                          if (!matches(book)) return;
+                          // An author opened from the Authors shelf shows everything.
+                          if (!matches(book) || !(q || libAuthor || isFamous(book))) return;
                           var cat = normalize((book && book.category) || "");
                           var orig = enOriginal(book);
                           if (orig && cat === "Translations") cat = book.enCategory || "Novels";
@@ -26074,11 +26061,14 @@ quizMode ? (
                                   className={"lib-cat-chip all" + (!searching && libCat === "__all__" ? " on" : "")}
                                   aria-pressed={!searching && libCat === "__all__"}
                                   onClick={function(){ setLibCat(libCat === "__all__" ? "" : "__all__"); }}>
-                                  <span>Entire library</span>
+                                  <span>All famous works</span>
                                   <span className="n">{presetCount}</span>
                                 </button>
                               )}
                             </div>
+                            {!searching && !authorView && !inAuthors && !inMusic && (
+                              <div className="lib-cat-hint">Showing the best-known works. Search by title or author to find any of the other books.</div>
+                            )}
                             {/* The Authors shelf: every name in the library once,
                                 with how much of them is on it. */}
                             {inAuthors && (
@@ -26694,8 +26684,43 @@ quizMode ? (
                   )}
 
                   {fErr && <p style={{color:"#9d4630",fontSize:13,lineHeight:1.5}}>{fErr}</p>}
-                  {siteFoot}
                 </div>
+                <button className="own-entry" onClick={function(){
+                  if (grpPicking) { startGroupPick("own"); return; }
+                  setMode("ownbook"); setGrpErr("");
+                }}>
+                  <span className="own-entry-t">{grpPicking ? "Use your own book instead" : "Use your own book"}</span>
+                  <span className="own-entry-s">
+                    {grpPicking
+                      ? <>A file from this device, read by the whole group — everyone who joins opens
+                          their own copy of the very same file.</>
+                      : <>Open an EPUB, FB2, PDF or text file from this device and read it
+                          here, with a recording of your choosing beside it. Nothing is
+                          uploaded — the file is read in your browser and stays there.</>}
+                  </span>
+                </button>
+                {/* Reading with other people. */}
+                {!grpPicking && (
+                <button className="own-entry grp-entry" onClick={openGroupReads}>
+                  <span className="own-entry-t">Group Reads</span>
+                  <span className="own-entry-s">
+                    {grp
+                      ? <>You are in «{grp.name}», reading {grp.title}. Open it, or find another group.</>
+                      : <>Read a book together: highlights and notes shared with everyone in the
+                          group as they make them. Start a group, or join one that is already reading.</>}
+                  </span>
+                </button>
+                )}
+                {!grpPicking && !homeAdded && isPhoneOrTablet() && (
+                  <button className="own-entry" onClick={function(){ setHomeOpen(true); }}>
+                    <span className="own-entry-t">Put {SITE_NAME} on your phone</span>
+                    <span className="own-entry-s">
+                      Add it to the home screen and it opens like an app — full screen, no address
+                      bar, one tap from where you left off. Nothing to install from a store.
+                    </span>
+                  </button>
+                )}
+                <div style={{width:"100%",maxWidth:500}}>{siteFoot}</div>
               </div>
             )}
 
@@ -28387,6 +28412,13 @@ quizMode ? (
                       : ("Nothing is due right now \u2014 a session will drill your " + Math.min(8, vocab.length) + " least-secure words.")}
                   </p>
                   {menuCards(vocab)}
+                  {COURSE_OUTLINE.length > 0 && (
+                    <button onClick={function(){ setTab("courses"); }}
+                      style={{background:"rgba(200,162,118,.08)",border:"1px solid rgba(200,162,118,.3)",color:"#000",padding:"18px 20px",borderRadius:12,cursor:"pointer",textAlign:"left",fontFamily:"'Literata',serif"}}>
+                      <div style={{fontSize:16,fontWeight:600,marginBottom:4}}>Courses</div>
+                      <div style={{fontSize:13,color:"rgba(0,0,0,.6)"}}>Grammar lessons with exercises, from cases and verbs of motion to numbers and telling the time.</div>
+                    </button>
+                  )}
                 </div>
               </>
             ) : (
@@ -28815,6 +28847,7 @@ quizMode ? (
         {tab==="courses" && (
           <div className="main">
             <div className="ss crs-wrap crs-scroll">
+              {!crsCourse && vocabSecTabs()}
               {(function(){
                 // Every Russian word in a lesson is a word the reader may not
                 // know, so each is tappable for its definition, as in a book.
