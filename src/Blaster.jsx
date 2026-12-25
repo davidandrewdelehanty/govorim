@@ -2,6 +2,7 @@
 // Shoot the right one before any reaches the ship.
 import { useEffect, useRef, useState } from "react";
 import { words } from "./Muncher.jsx";
+import { best } from "./scores.js";
 import { useCheer, useTune } from "./fx.jsx";
 
 var rnd = function (a, b) { return a + Math.floor(Math.random() * (b - a + 1)); };
@@ -34,6 +35,7 @@ export default function Blaster() {
     if (g.lives < seen.current.lives) cheer(false);
     else if (g.score > seen.current.score) cheer(true);
     seen.current = { score: g.score, lives: g.lives };
+    best("blaster", g.score);
     if (g.lives < 1) { tune.stop(); setGoing(false); }
   }, [g.score, g.lives]);
   useEffect(function () {

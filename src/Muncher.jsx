@@ -1,6 +1,7 @@
 // «Числоед»: eat the numbers that fit the rule, and keep away from the cat.
 // Everything on the board is in Russian, numbers included.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { best } from "./scores.js";
 import { startTune } from "./chiptune.js";
 import { useCheer } from "./fx.jsx";
 
@@ -121,6 +122,7 @@ export default function Muncher() {
     if (g.lives < before.current.lives) cheer(false);
     else if (g.score > before.current.score) cheer(true);
     before.current = { score: g.score, lives: g.lives };
+    best("munch", g.score);
   }, [g.score, g.lives]);
   useEffect(function () {
     if (over || g.done) tune(false);

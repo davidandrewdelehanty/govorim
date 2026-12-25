@@ -2,6 +2,7 @@
 // food, money and health to look after. Everything is said in simple Russian,
 // with the English a tap away.
 import { useState } from "react";
+import { best } from "./scores.js";
 import { useCheer, useTune } from "./fx.jsx";
 
 var CITIES = [
@@ -71,6 +72,11 @@ function settle(s) {
   return s;
 }
 
+// Distance, and for those who arrive: health, days to spare and money left.
+function points(s) {
+  return Math.round((s.km / 10 + (s.over === "won" ? s.health * 3 + (WINTER - s.days) * 10 + s.money / 5 : 0)) * s.job.bonus);
+}
+
 var box = { maxWidth: 440, margin: "0 auto", padding: "12px 14px", textAlign: "center", fontFamily: "'Literata',serif" };
 var btn = { fontFamily: "'Literata',serif", fontSize: 16, padding: "11px 14px", borderRadius: 10, cursor: "pointer", border: "1px solid rgba(0,0,0,.25)", background: "#f3ebdc", color: "#2a1f14", width: "100%", marginTop: 8 };
 
@@ -101,7 +107,7 @@ export default function Trail() {
 
   var after = function (t) {
     var u = settle(t);
-    if (u.over) { cheer(u.over === "won"); tune.stop(); }
+    if (u.over) { cheer(u.over === "won"); tune.stop(); best("trail", points(u)); }
     setS(u);
   };
   var travel = function () {
@@ -142,7 +148,7 @@ export default function Trail() {
   }
   var here = cityAt(s.km), inCity = here[0] === s.km, ahead = nextCity(s.km);
   var price = Math.round(40 + s.km / 250);
-  var score = Math.round((s.km / 10 + (s.over === "won" ? s.health * 3 + (WINTER - s.days) * 10 + s.money / 5 : 0)) * s.job.bonus);
+  var score = points(s);
   return (
     <div style={box}>
       {fx}

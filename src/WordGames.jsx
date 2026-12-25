@@ -1,4 +1,5 @@
 // «Пять букв» (guess the five-letter word) and «Слова» (word chains).
+import { win, best } from "./scores.js";
 import { useEffect, useState } from "react";
 import { useCheer } from "./fx.jsx";
 
@@ -57,6 +58,7 @@ export function Wordle({ words }) {
   var [fx, cheer] = useCheer(true);
   var answer = fold(word.ru);
   var won = rows.indexOf(answer) !== -1, over = won || rows.length === 6;
+  useEffect(function () { if (won) win("wordle"); }, [won]);
   var type = function (ch) { if (!over && typed.length < 5) setTyped(typed + ch); };
   var erase = function () { setTyped(typed.slice(0, -1)); };
   var enter = function () {
@@ -153,6 +155,7 @@ export function Chain({ common, top }) {
     var reply = answerFrom(lastLetter(typed), used);
     var next = chain.concat({ ru: typed, en: "", mine: true });
     setTyped(""); setMsg(""); cheer(true);
+    best("chain", next.filter(function (c) { return c.mine; }).length);
     if (reply) setChain(next.concat({ ru: reply[1], en: reply[2] }));
     else { setChain(next); setOver(true); setMsg("Ты победил! I have no word left."); }
   };

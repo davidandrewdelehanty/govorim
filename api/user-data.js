@@ -167,6 +167,44 @@ export default async function handler(req, res) {
     // boards, a shared quote or a group read shows. Only the badges they have
     // EARNED are kept (the reader's own page publishes them), never the books
     // or the reading log behind them.
+    // A leaderboard for each game: every reader's best, the top five shown.
+    // The score is reported by the reader's own browser, so it is a friendly
+    // board rather than a refereed one.
+    if (req.query.anon === "gamescore") {
+      const GAMES = ["hang", "scramble", "numbers", "cross", "colours", "munch", "wordle", "chain", "blaster", "durak", "ochko", "trail", "geo"];
+      const b = req.body || {};
+      const game = String((req.method === "GET" ? req.query.game : b.game) || "");
+      if (GAMES.indexOf(game) < 0) return res.status(400).json({ error: "No such game." });
+      const key = DATA_PREFIX + "gameboards/" + game + ".json";
+      try {
+        if (req.method === "GET") {
+          const { data } = await r2GetTagged(key);
+          const top = Object.keys(data || {}).filter(function (uid) { return !isHiddenUid(uid); })
+            .map(function (uid) { return data[uid]; })
+            .sort(function (x, y) { return y.s - x.s || x.at - y.at; }).slice(0, 5)
+            .map(function (r) { return { name: r.n, score: r.s }; });
+          res.setHeader("Cache-Control", "no-store");
+          return res.status(200).json({ top: top });
+        }
+        const who = currentUser(req);
+        const score = Math.floor(Number(b.score) || 0);
+        if (!who || score < 1 || score > 100000) return res.status(200).json({ kept: false });
+        const account = await findAccount(who.email).catch(function () { return null; });
+        const name = (account && account.username) || "";
+        if (!name) return res.status(200).json({ kept: false });
+        await r2Update(key, function (data) {
+          const all = data || {};
+          const had = all[who.id];
+          if (had && had.s >= score && had.n === name) return undefined;
+          all[who.id] = { n: name, s: Math.max(score, had ? had.s : 0), at: had && had.s >= score ? had.at : Date.now() };
+          return all;
+        });
+        return res.status(200).json({ kept: true });
+      } catch (e) {
+        return res.status(200).json({ top: [], kept: false });
+      }
+    }
+
     if (req.query.anon === "badges" && req.method === "GET") {
       try {
         const uid = await uidForUsername(String(req.query.name || "").slice(0, 40));

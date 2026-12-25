@@ -2,6 +2,7 @@
 // the computer, with the 36-card deck from sixes to aces. No money, no stakes.
 import { useEffect, useState } from "react";
 import { useCheer } from "./fx.jsx";
+import { win } from "./scores.js";
 
 var SUITS = [{ s: "♠", name: "пики", red: false }, { s: "♥", name: "червы", red: true }, { s: "♦", name: "бубны", red: true }, { s: "♣", name: "трефы", red: false }];
 var FACE = { 11: "В", 12: "Д", 13: "К", 14: "Т" };
@@ -110,7 +111,7 @@ export function Durak() {
     var id = setTimeout(function () { setG(next); }, 800);
     return function () { clearTimeout(id); };
   }, [g]);
-  useEffect(function () { if (g.over === "win" || g.over === "lose") cheer(g.over === "win"); }, [g.over]);
+  useEffect(function () { if (g.over === "win" || g.over === "lose") cheer(g.over === "win"); if (g.over === "win") win("durak"); }, [g.over]);
   var t = g.trump.s;
   var mineToAttack = g.attacker === "me" && !g.over && (!open(g) || g.taking);
   var mineToDefend = g.attacker === "ai" && !g.over && !g.taking && !!open(g);
@@ -199,6 +200,7 @@ export function Ochko() {
     setG({ deck: deck, me: me, ai: ai, done: true });
     setTally({ me: tally.me + (w ? 1 : 0), ai: tally.ai + (w ? 0 : 1) });
     cheer(w);
+    if (w) win("ochko");
     if (!w) setLost(function (n) { return n + 1; });
   };
   var more = function () {

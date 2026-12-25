@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Crossword from "./Crossword.jsx";
 import Trail from "./Trail.jsx";
+import Board from "./Board.jsx";
+import { win, best, resetVisit } from "./scores.js";
 import Geo from "./Geo.jsx";
 import { startTension, startBard } from "./chiptune.js";
 import { Cheer, useCheer, useTune } from "./fx.jsx";
@@ -73,7 +75,7 @@ function Hangman({ words }) {
   var play = function () { if (!tune.current) tune.current = startTension(); };
   useEffect(function () { return hush; }, []);
   var [fx, cheer] = useCheer(true);
-  useEffect(function () { if (won) cheer(true); else if (lost) cheer(false); }, [won, lost]);
+  useEffect(function () { if (won) { cheer(true); win("hang"); } else if (lost) cheer(false); }, [won, lost]);
   useEffect(function () {
     if (over || !music) hush();
     else if (tune.current) tune.current.level(missed.length);
@@ -160,7 +162,7 @@ function ScrambleRound({ word, onNext }) {
   var won = built === word.ru;
   var full = picked.length === tiles.length;
   var [fx, cheer] = useCheer(true);
-  useEffect(function () { if (won) cheer(true); else if (shown || full) cheer(false); }, [won, shown, full]);
+  useEffect(function () { if (won) { cheer(true); if (!shown) win("scramble"); } else if (shown || full) cheer(false); }, [won, shown, full]);
   return (
     <div style={col}>
       {fx}
@@ -293,6 +295,7 @@ function Numbers({ recordings, duck }) {
     setResult(ok ? "right" : "wrong");
     setRound(round + 1);
     setStreak(ok ? streak + 1 : 0);
+    if (ok) best("numbers", streak + 1);
   };
   return (
     <div style={col}>
@@ -356,6 +359,7 @@ function Colours({ recordings, duck }) {
     if (picked) return;
     setPicked(ru);
     setStreak(ru === deck.ru ? streak + 1 : 0);
+    if (ru === deck.ru) best("colours", streak + 1);
     say();
   };
   return (
@@ -421,6 +425,19 @@ export default function Games({ game, vocab, within, recordings, onBack }) {
     return { words: words, own: own };
   }, [vocab, top, ready, game]);
   var words = picked.words;
+  var [intro, setIntro] = useState(true);
+  useEffect(function () { resetVisit(game); }, [game]);
+  if (intro) {
+    return (
+      <div>
+        <div className="phdr">
+          <span className="pti">{GAME_NAMES[game]}</span>
+          <button className="ab" onClick={onBack}>← Back</button>
+        </div>
+        <Board game={game} onDone={function () { setIntro(false); }} />
+      </div>
+    );
+  }
   return (
     <div onClickCapture={ownMusic ? undefined : function () { tune.start(); }}>
       <div className="phdr">

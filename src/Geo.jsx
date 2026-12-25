@@ -1,6 +1,7 @@
 // «Города России»: a city lights up on the map; name it. Each wrong answer
 // winds the music up a notch. The outline is Natural Earth's (public domain).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { best } from "./scores.js";
 import { useCheer, useTune } from "./fx.jsx";
 
 var ROUND = 12;
@@ -22,6 +23,7 @@ export default function Geo() {
   var [typing, setTyping] = useState(false);
   var [text, setText] = useState("");
   var [fx, cheer] = useCheer(true);
+  var started = useRef(Date.now());
   var tune = useTune(game ? Math.min(6, game.wrong) : 0, "geo");
   useEffect(function () {
     fetch("/geo/russia.json").then(function (r) { return r.json(); })
@@ -41,7 +43,11 @@ export default function Geo() {
     cheer(ok);
     setGame(Object.assign({}, game, { picked: name, right: game.right + (ok ? 1 : 0), wrong: game.wrong + (ok ? 0 : 1) }));
   };
-  var next = function () { setText(""); setGame(Object.assign({}, game, { i: game.i + 1, picked: null })); };
+  // 100 a city, less a point a second.
+  var next = function () {
+    if (game.i + 1 >= game.list.length) best("geo", Math.max(0, game.right * 100 - Math.round((Date.now() - started.current) / 1000)));
+    setText(""); setGame(Object.assign({}, game, { i: game.i + 1, picked: null }));
+  };
   // Zoomed to the city, so dots that sit close together can be told apart.
   var view = done ? "0 0 " + map.w + " " + map.h : (function () {
     var w = 420, h = 300;
@@ -75,7 +81,7 @@ export default function Geo() {
       {done ? (
         <div>
           <div style={{ fontSize: 20, margin: "14px 0" }}>{game.right} из {game.list.length}</div>
-          <button style={btn} onClick={function () { setGame({ list: deal(map.cities), i: 0, right: 0, wrong: 0, picked: null }); }}>Ещё раз</button>
+          <button style={btn} onClick={function () { started.current = Date.now(); setGame({ list: deal(map.cities), i: 0, right: 0, wrong: 0, picked: null }); }}>Ещё раз</button>
         </div>
       ) : (
         <div>

@@ -1,5 +1,6 @@
 // A crossword built from the reader's saved words: the English is the clue,
 // the Russian is the answer.
+import { win } from "./scores.js";
 import { useEffect, useState } from "react";
 import { useCheer } from "./fx.jsx";
 
@@ -108,7 +109,7 @@ export default function Crossword({ words }) {
   var solved = !!p && Object.keys(p.cells).every(function (k) { return typed[k] === p.cells[k].ch; });
 
   var [fx, cheer] = useCheer(true);
-  useEffect(function () { if (solved) cheer(true); }, [solved]);
+  useEffect(function () { if (solved) { cheer(true); win("cross"); } }, [solved]);
   var type = function (ch) {
     var k = cur.keys[sel.i];
     var t = Object.assign({}, typed); t[k] = yo(ch); setTyped(t); setChecked(false);
