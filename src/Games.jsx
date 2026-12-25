@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Crossword from "./Crossword.jsx";
 import Trail from "./Trail.jsx";
 import Board from "./Board.jsx";
-import { win, best, resetVisit } from "./scores.js";
+import { win, best, resetVisit, played } from "./scores.js";
 import Geo from "./Geo.jsx";
 import World from "./World.jsx";
 import { startTension, startBard } from "./chiptune.js";
@@ -435,7 +435,7 @@ export default function Games({ game, vocab, within, recordings, onBack }) {
           <span className="pti">{GAME_NAMES[game]}</span>
           <button className="ab" onClick={onBack}>← Back</button>
         </div>
-        <Board game={game} onDone={function () { setIntro(false); }} />
+        <Board game={game} onDone={function () { setIntro(false); played(game); }} />
       </div>
     );
   }

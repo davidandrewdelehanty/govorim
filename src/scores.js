@@ -28,3 +28,12 @@ export function win(game) {
   count[game] = (count[game] || 0) + 1;
   best(game, count[game]);
 }
+
+// One more opening of a game, for the counts on the profile page.
+export function played(game) {
+  fetch("/api/user-data?anon=gameplays", {
+    method: "POST", credentials: "same-origin", keepalive: true,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ game: game }),
+  }).catch(function () {});
+}

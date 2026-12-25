@@ -99,7 +99,7 @@ export function RouteMap({ map, cities, km }) {
   var line = function (list) { return list.map(function (p) { return p.x + "," + p.y; }).join(" "); };
   var top = Math.min.apply(null, pts.map(function (p) { return p.y; })) - 70;
   return (
-    <svg viewBox={"0 " + top + " " + map.w + " " + (map.h - top)} style={Object.assign({}, svgFull, { background: "#cfe0ea", marginTop: 8 })} role="img" aria-label="The route from Moscow to Vladivostok">
+    <svg viewBox={"0 " + top + " " + map.w + " " + (Math.max.apply(null, pts.map(function (p) { return p.y; })) + 50 - top)} style={Object.assign({}, svgFull, { background: "#cfe0ea", marginTop: 8 })} role="img" aria-label="The route from Moscow to Vladivostok">
       <path d={map.others} fill="#d9d5cc" />
       <path d={map.russia} fill="#e6d8b8" stroke="#8a7350" />
       <polyline points={line(pts)} fill="none" stroke="#8a7350" strokeWidth="4" strokeDasharray="9 8" />

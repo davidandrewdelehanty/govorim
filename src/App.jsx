@@ -16,6 +16,7 @@ import { AnnotLayer, HL_COLORS, INK_COLORS, annotId } from "./annotations.jsx";
 import { readUiLang, saveUiLang, applyUiLang, trUi } from "./uilang.js";
 import FAMOUS_FILES from "./famous.js";
 import Games, { gameWords } from "./Games.jsx";
+import GamePlays from "./GamePlays.jsx";
 import { authorInfo, authorSrc, authorCropStyle, AUTHOR_EN } from "./authors.js";
 import IMAGE_MAP from "./image-map.json";
 import COURSE_PICS from "./course-pictures.json";
@@ -22580,6 +22581,8 @@ quizMode ? (
                       {acctSaved && <div className="acct-msg ok">{acctSaved}</div>}
                     </details>
 
+                    <GamePlays />
+
                     <details className="acct-sec acct-fold">
                       <summary className="acct-h">Reading stats <span className="acct-cnt">{st.current} day streak</span></summary>
                       <div className="acct-stats">
@@ -28570,7 +28573,7 @@ quizMode ? (
                       ["chain", "Word chains", "Trade nouns with the app: each starts with the last letter of the one before."],
                       ["durak", "Дурак", "The classic Russian card game, against the computer."],
                       ["ochko", "Очко", "Russian twenty-one against the banker."],
-                      ["blaster", "Star blaster", "Sums in Russian: shoot the falling rock with the right answer."],
+                      ["blaster", "Star blaster", "Plus, minus, times and divide in Russian: shoot the rock with the right answer."],
                       ["trail", "Сибирский тракт", "Cross Russia from Moscow to Vladivostok before winter."],
                       ["geo", "Города России", "Name the major cities on the map of Russia."],
                       ["world", "Страны мира", "Name the countries on a map of the world."],

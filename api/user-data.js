@@ -109,6 +109,8 @@ function knownSongIds() {
 }
 
 // ── Main handler ──────────────────────────────────────────────────────────────
+const GAMES = ["hang", "scramble", "numbers", "cross", "colours", "munch", "wordle", "chain", "blaster", "durak", "ochko", "trail", "geo", "world"];
+
 export default async function handler(req, res) {
   // ── Anonymous reading counter ───────────────────────────────────────────
   // Runs BEFORE the session check, because the whole point is the readers who
@@ -170,8 +172,30 @@ export default async function handler(req, res) {
     // A leaderboard for each game: every reader's best, the top five shown.
     // The score is reported by the reader's own browser, so it is a friendly
     // board rather than a refereed one.
+    // How many times a signed-in reader has opened each game. Their own only.
+    if (req.query.anon === "gameplays") {
+      const who = currentUser(req);
+      res.setHeader("Cache-Control", "no-store");
+      if (!who) return res.status(200).json({ plays: {} });
+      const key = DATA_PREFIX + "gameplays/" + who.id + ".json";
+      try {
+        if (req.method === "GET") {
+          const { data } = await r2GetTagged(key);
+          return res.status(200).json({ plays: data || {} });
+        }
+        const game = String((req.body || {}).game || "");
+        if (req.method !== "POST" || GAMES.indexOf(game) < 0) return res.status(400).json({ error: "No such game." });
+        await r2Update(key, function (data) {
+          const all = data || {};
+          all[game] = (all[game] || 0) + 1;
+          return all;
+        });
+        return res.status(200).json({ kept: true });
+      } catch (e) {
+        return res.status(500).json({ error: "Unavailable." });
+      }
+    }
     if (req.query.anon === "gamescore") {
-      const GAMES = ["hang", "scramble", "numbers", "cross", "colours", "munch", "wordle", "chain", "blaster", "durak", "ochko", "trail", "geo", "world"];
       const b = req.body || {};
       const game = String((req.method === "GET" ? req.query.game : b.game) || "");
       if (GAMES.indexOf(game) < 0) return res.status(400).json({ error: "No such game." });
