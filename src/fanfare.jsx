@@ -1,22 +1,9 @@
 import React, { useEffect } from "react";
+import { getCtx } from "./audioctx.js";
 
 // A herald's call for a new badge: natural-trumpet notes played by the
 // browser's own oscillators (no sound files), and two long trumpets, a banner
-// and the medal. Phones only let sound start after a touch, so one audio
-// context is opened on the first tap anywhere and kept for later.
-var ctx = null;
-function audio() {
-  var AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
-  if (!AC) return null;
-  if (!ctx) ctx = new AC();
-  if (ctx.state === "suspended") ctx.resume();
-  return ctx;
-}
-if (typeof window !== "undefined") {
-  var unlock = function () { try { audio(); } catch (e) {} };
-  window.addEventListener("pointerdown", unlock, { once: true, capture: true });
-}
-
+// and the medal. 
 function horn(c, out, freq, at, len, vol) {
   var f = c.createBiquadFilter(), g = c.createGain();
   f.type = "lowpass"; f.Q.value = 2;
@@ -38,7 +25,7 @@ function horn(c, out, freq, at, len, vol) {
 }
 
 export function playFanfare() {
-  var c = audio();
+  var c = getCtx();
   if (!c) return;
   var t = c.currentTime + 0.05, G4 = 392, C5 = 523.25, E5 = 659.25, G5 = 783.99;
   [[G4, 0, 0.16], [G4, 0.18, 0.1], [G4, 0.3, 0.1], [C5, 0.42, 0.42], [G4, 0.88, 0.16],

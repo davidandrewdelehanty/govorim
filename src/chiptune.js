@@ -1,16 +1,19 @@
 // A little arcade loop for Числоед, written for this app and played by the
 // browser's own square and triangle waves — no sound files, nothing borrowed.
+import { getCtx } from "./audioctx.js";
+
 var F = function (semi) { return 440 * Math.pow(2, semi / 12); };   // semitones from A4
 var LEAD = [3, 7, 10, 15, 10, 7, 3, null, 5, 8, 12, 17, 12, 8, 5, null, 7, 10, 14, 19, 14, 10, 7, 10, 8, 7, 5, 3, 2, 5, 3, null];
 var BASS = [-21, -9, -19, -7, -17, -5, -14, -16];
 var STEP = 0.15;
 
 // level(n), n from 0 (calm) to 6: faster, higher, then a ticking and a siren.
-export function startTune() {
-  var AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return { level: function () {}, mute: function () {}, stop: function () {} };
-  var ctx = new AC(), master = ctx.createGain(), i = 0, heat = 0, next = ctx.currentTime + 0.05;
-  if (ctx.state === "suspended") ctx.resume();
+// climb: the tune also steps up by itself the longer it has been playing, for
+// games that have no danger meter of their own.
+export function startTune(climb) {
+  var ctx = getCtx();
+  if (!ctx) return { level: function () {}, mute: function () {}, stop: function () {} };
+  var master = ctx.createGain(), i = 0, base = 0, next = ctx.currentTime + 0.05, began = next;
   master.connect(ctx.destination);
   var note = function (freq, when, len, type, vol) {
     var o = ctx.createOscillator(), g = ctx.createGain();
@@ -21,6 +24,8 @@ export function startTune() {
     o.start(when); o.stop(when + len);
   };
   var timer = setInterval(function () {
+    if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
+    var heat = Math.min(6, base + (climb ? Math.floor((ctx.currentTime - began) / 20) : 0));
     while (next < ctx.currentTime + 0.2) {
       var step = STEP * (1 - heat * 0.075), up = Math.floor(heat);
       var l = LEAD[i % LEAD.length];
@@ -32,29 +37,30 @@ export function startTune() {
     }
   }, 50);
   return {
-    level: function (n) { heat = Math.max(0, Math.min(6, n)); },
+    level: function (n) { base = Math.max(0, Math.min(6, n)); },
     mute: function (quiet) { master.gain.value = quiet ? 0 : 1; },
-    stop: function () { clearInterval(timer); try { ctx.close(); } catch (e) {} }
+    stop: function () { clearInterval(timer); try { master.disconnect(); } catch (e) {} }
   };
 }
 
 // Hangman's suspense: a low drone and a heartbeat that quickens and climbs with
 // each miss, a ticking that joins halfway, and a sour stab on the miss itself.
 export function startTension() {
-  var AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return { level: function () {}, stop: function () {} };
-  var ctx = new AC(), misses = 0, beat = 0, next = ctx.currentTime + 0.05;
-  if (ctx.state === "suspended") ctx.resume();
+  var ctx = getCtx();
+  if (!ctx) return { level: function () {}, stop: function () {} };
+  var master = ctx.createGain(), misses = 0, beat = 0, next = ctx.currentTime + 0.05;
+  master.connect(ctx.destination);
   var note = function (freq, when, len, type, vol) {
     var o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.value = freq;
     g.gain.setValueAtTime(0.001, when);
     g.gain.exponentialRampToValueAtTime(vol, when + 0.02);
     g.gain.exponentialRampToValueAtTime(0.001, when + len);
-    o.connect(g); g.connect(ctx.destination);
+    o.connect(g); g.connect(master);
     o.start(when); o.stop(when + len);
   };
   var timer = setInterval(function () {
+    if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
     while (next < ctx.currentTime + 0.2) {
       var gap = 0.95 - misses * 0.11;                 // seconds between heartbeats
       var low = F(-24 + misses);                      // a semitone higher per miss
@@ -80,6 +86,6 @@ export function startTension() {
       }
       misses = n;
     },
-    stop: function () { clearInterval(timer); try { ctx.close(); } catch (e) {} }
+    stop: function () { clearInterval(timer); try { master.disconnect(); } catch (e) {} }
   };
 }

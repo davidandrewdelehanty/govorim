@@ -28519,6 +28519,7 @@ quizMode ? (
                       ["durak", "Дурак", "The classic Russian card game, against the computer."],
                       ["ochko", "Очко", "Russian twenty-one against the banker."],
                       ["blaster", "Star blaster", "Sums in Russian: shoot the falling rock with the right answer."],
+                      ["trail", "Сибирский тракт", "Cross Russia from Moscow to Vladivostok before winter."],
                       ["colours", "Colors", "Name the color in Russian."],
                       ["numbers", "Numbers by ear", "Hear a number in Russian and type it in digits, from twenty up to a million."],
                       ["munch", "Числоед", "A maths game in Russian: eat the numbers that fit the rule and keep away from the cat."],

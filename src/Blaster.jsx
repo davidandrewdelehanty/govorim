@@ -28,7 +28,7 @@ export default function Blaster() {
   var [going, setGoing] = useState(false);
   var over = g.lives < 1;
   var [fx, cheer] = useCheer(false);
-  var tune = useTune(Math.min(6, (g.level - 1) * 0.8 + (3 - Math.max(0, g.lives))));
+  var tune = useTune(Math.min(6, Math.floor(g.score / 40) + (3 - Math.max(0, g.lives))));
   var seen = useRef({ score: 0, lives: 3 });
   useEffect(function () {
     if (g.lives < seen.current.lives) cheer(false);
@@ -53,6 +53,7 @@ export default function Blaster() {
   }, [going, over]);
   var shoot = function (i) {
     if (!going) return;
+    tune.start();
     setG(function (s) {
       var k = s.r.rocks[i];
       if (s.lives < 1 || k.dead || k.y < -55) return s;

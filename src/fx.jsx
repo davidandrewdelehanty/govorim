@@ -69,7 +69,7 @@ export function useTune(heat) {
   var stop = function () { if (tune.current) { tune.current.stop(); tune.current = null; } };
   var start = function (force) {
     if ((on || force === true) && !tune.current) {
-      tune.current = startTune();
+      tune.current = startTune(true);
       tune.current.level(heat || 0);
       tune.current.mute(quiet.current);
     }
