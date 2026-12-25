@@ -2622,6 +2622,18 @@ function MatchSound({ word }) {
   );
 }
 
+// Native speakers' recordings for a list of words: { word: url or null }.
+// Wiktionary's Ru-<word>.ogg first, Lingua Libre's where there is none.
+function nativeRecordings(words) {
+  return commonsFiles(words.map(function(w){ return "Ru-" + w + ".ogg"; })).then(function(have){
+    return Promise.all(words.map(function(w){ return have["Ru-" + w + ".ogg"] || linguaLibreUrl(w); }));
+  }).then(function(urls){
+    var out = {};
+    words.forEach(function(w, i){ out[w] = urls[i] || null; });
+    return out;
+  });
+}
+
 // Which of these Commons files exist, in one request: { name: url } for the
 // ones that do. Used to find recordings (Ru-<form>.ogg, En-us-<word>.ogg)
 // without a 404 per guess. Remembered for the session.
@@ -12190,6 +12202,7 @@ export default function App() {
   var speakMsg = useCallback(function(text, idx) {
     // Read voice from the ref so we always see the most recent pick — never a
     // value captured by useCallback at an earlier render.
+    if (!TTS_ENABLED) return;
     var currentVoice = voiceRef.current;
     setTtsErr("");
     stopKeepalive();
@@ -17008,7 +17021,7 @@ export default function App() {
                     setVoice(v); stopTTS(); setTtsErr("");
                     // Speak a short test phrase so the user immediately knows if the voice works.
                     setTimeout(function() {
-                      // Local voice path — original speechSynthesis test
+                      if (!TTS_ENABLED) return;
                       var u = new SpeechSynthesisUtterance("Привет! Я твой голос.");
                       u.lang = "ru-RU"; u.voice = v; u.rate = 0.9;
                       u.onerror = function(e) {
@@ -17303,6 +17316,9 @@ export default function App() {
         {!termDrill && card("Hangman",
           gameWords(pool).length ? "Guess one of your saved words a letter at a time, with its meaning as the clue." : "Guess your saved words a letter at a time \u2014 save some words while you read and it opens here.",
           function(){ setGame("hang"); }, !gameWords(pool).length)}
+        {!termDrill && card("Crossword",
+          gameWords(pool).length >= 4 ? "A puzzle made from your saved words. The English is the clue." : "Save a few words while you read and a puzzle opens here.",
+          function(){ setGame("cross"); }, gameWords(pool).length < 4)}
         {!termDrill && card("Word scramble",
           gameWords(pool).length ? "The letters of a saved word, shuffled. Put them back in order." : "Unshuffle your saved words \u2014 save some words while you read and it opens here.",
           function(){ setGame("scramble"); }, !gameWords(pool).length)}
@@ -26875,7 +26891,7 @@ quizMode ? (
                       <div style={{fontSize:12,opacity:.6}}>Block {wbBlockNum} · {wbBlockStats().done}/{wbBlockStats().total} mastered</div>
                       <div style={{display:"flex",alignItems:"center",gap:10}}>
                         <span style={{fontSize:28,fontFamily:"'Old Standard TT',serif"}}>{wbCur.card.ru}</span>
-                        <button className="ttsbtn" onClick={function(){ speakMsg(speakText, "wb-" + wbCur.card.id); }} title="Listen">🔊</button>
+                        {TTS_ENABLED && <button className="ttsbtn" onClick={function(){ speakMsg(speakText, "wb-" + wbCur.card.id); }} title="Listen">🔊</button>}
                       </div>
                       <div style={{fontSize:11,opacity:.55,textTransform:"uppercase",letterSpacing:.5}}>
                         {wbCur.card.pos}{wbCur.card.aspectPair ? " · aspect pair" : ""} · {curStreak}/10 correct in a row
@@ -27117,7 +27133,7 @@ quizMode ? (
                                   <div key={ii} style={{borderLeft:"2px solid rgba(200,162,118,.35)",paddingLeft:14,display:"flex",flexDirection:"column",gap:3}}>
                                     <div style={{display:"flex",alignItems:"flex-start",gap:8}}>
                                       <span style={{fontSize:16,lineHeight:1.45,flex:1}}>{ru}</span>
-                                      {ru && (
+                                      {TTS_ENABLED && ru && (
                                         <button
                                           className="ttsbtn"
                                           style={{height:22,fontSize:11,flexShrink:0}}
@@ -28497,7 +28513,7 @@ quizMode ? (
               <>
                 {vocabSecTabs()}
                 <Games game={game} vocab={vocab.filter(inRange)} onBack={function(){ setGame(null); }}
-                  getVoice={function(){ return voiceRef.current || pickRussianVoice(); }} />
+                  recordings={nativeRecordings} />
               </>
             ) : vocabSec === "exercises" ? (
               // ── The exercises: the first thing on the page ──────────────

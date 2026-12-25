@@ -1,6 +1,7 @@
 // Word and number games for the Exercises page. No outside word lists: the word
 // games draw on the reader's own saved words, and the numbers are made on the spot.
 import { useEffect, useRef, useState } from "react";
+import Crossword from "./Crossword.jsx";
 import Muncher from "./Muncher.jsx";
 
 var ABC = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя".split("");
@@ -12,7 +13,10 @@ export function gameWords(vocab) {
     var ru = String((v && v.ru) || "").normalize("NFD").replace(/\u0301/g, "").normalize("NFC").trim().toLowerCase();
     if (!/^[а-яё]{3,14}$/.test(ru) || !v.en || seen[ru]) return;
     seen[ru] = true;
-    out.push({ ru: ru, en: String(v.en).slice(0, 140) });
+    var def = String(v.definitionRu || v.definition || "");
+    out.push({ ru: ru, en: String(v.en).slice(0, 140),
+      // A Russian definition, where one was saved and it doesn't give the word away.
+      def: /[а-яё]/i.test(def) && def.toLowerCase().indexOf(ru) === -1 ? def.slice(0, 200) : "" });
   });
   return out;
 }
@@ -62,23 +66,31 @@ function Hangman({ words }) {
     return function () { window.removeEventListener("keydown", key); };
   });
 
-  // The figure: gallows always, then one part for each miss.
+  // The figure: gallows always, then one part of the man for each miss, each
+  // drawn in as it arrives. He swings when the round is lost and hops down when
+  // the word is found.
   var parts = [
-    <circle key="h" cx="80" cy="42" r="12" />,
-    <path key="b" d="M80 54V92" />,
-    <path key="la" d="M80 62L62 80" />,
-    <path key="ra" d="M80 62L98 80" />,
-    <path key="ll" d="M80 92L66 118" />,
-    <path key="rl" d="M80 92L94 118" />,
+    <g key="h"><circle pathLength="1" cx="80" cy="42" r="12" /><path pathLength="1" d="M75 39h1M84 39h1" /><path pathLength="1" d={lost ? "M75 49q5 -4 10 0" : "M75 47q5 4 10 0"} /></g>,
+    <path pathLength="1" key="b" d="M80 54V92" />,
+    <path pathLength="1" key="la" d="M80 62L62 80" />,
+    <path pathLength="1" key="ra" d="M80 62L98 80" />,
+    <path pathLength="1" key="ll" d="M80 92L66 118" />,
+    <path pathLength="1" key="rl" d="M80 92L94 118" />,
   ];
+  var man = won ? [
+    <g key="free" className="hm-free"><circle cx="100" cy="72" r="11" /><path d="M96 70h1M104 70h1M95 76q5 5 10 0M100 83V110M100 90L85 76M100 90L115 76M100 110L89 132M100 110L111 132" /></g>
+  ] : parts.slice(0, missed.length);
   return (
     <div style={col}>
-      <svg width="120" height="140" viewBox="0 0 120 140" fill="none" stroke="#2a1f14" strokeWidth="3" strokeLinecap="round" role="img"
+      <style>{".hm-man circle,.hm-man path{stroke-dasharray:1;animation:hm-draw .6s ease-out}.hm-man{transform-origin:80px 30px}.hm-sway{animation:hm-sway 3s ease-in-out infinite}.hm-swing{animation:hm-swing 1.4s ease-in-out infinite}.hm-free circle,.hm-free path{stroke-dasharray:none;animation:none}.hm-free{animation:hm-hop .7s ease-in-out infinite}@keyframes hm-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes hm-sway{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2deg)}}@keyframes hm-swing{0%,100%{transform:rotate(-9deg)}50%{transform:rotate(9deg)}}@keyframes hm-hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}@media(prefers-reduced-motion:reduce){.hm-man,.hm-man *{animation:none!important}}"}</style>
+      <svg width="150" height="175" viewBox="0 0 130 150" fill="none" stroke="#2a1f14" strokeWidth="3" strokeLinecap="round" role="img"
         aria-label={(LIVES - missed.length) + " tries left"}>
-        <path d="M10 134H70M28 134V12H80V30" />
-        {parts.slice(0, missed.length)}
+        <path d={won ? "M10 134H125M28 134V12H80V30" : "M10 134H70M28 134V12H80V30"} />
+        <g className={"hm-man" + (won ? "" : lost ? " hm-swing" : " hm-sway")}>{man}</g>
       </svg>
-      <div style={{ fontSize: 14, color: "rgba(0,0,0,.65)" }}>{word.en}</div>
+      <div style={{ fontSize: 16, maxWidth: 420 }}><b>Definition:</b> {word.en}
+        {word.def && <div lang="ru" style={{ fontSize: 14, color: "rgba(0,0,0,.6)", marginTop: 4 }}>{word.def}</div>}
+      </div>
       <div lang="ru" style={{ fontSize: 28, letterSpacing: 4, wordBreak: "break-all" }}>
         {word.ru.split("").map(function (c) { return has(c) || lost ? c : "_"; }).join(" ")}
       </div>
@@ -141,62 +153,103 @@ function Scramble({ words }) {
 
 var LEVELS = [{ max: 20, label: "0–20" }, { max: 100, label: "0–100" }, { max: 1000, label: "0–1000" }, { max: 1000000, label: "0–1,000,000" }];
 
-function Numbers({ getVoice }) {
+// Numbers are spoken only by native speakers: one Wikimedia Commons recording
+// per number word, played in turn. No synthetic voice anywhere.
+// The first two hex digits of each file's MD5, which is where Commons keeps the
+// mp3 copy for phones that can't play Ogg.
+var MD5 = {"ноль":"17","один":"6d","два":"6f","три":"a1","четыре":"a6","пять":"05","шесть":"25","семь":"d1","восемь":"34","девять":"bd","десять":"29","одиннадцать":"63","двенадцать":"61","тринадцать":"a3","четырнадцать":"b5","пятнадцать":"98","шестнадцать":"f7","семнадцать":"26","восемнадцать":"1d","девятнадцать":"75","двадцать":"84","тридцать":"9d","сорок":"f6","пятьдесят":"09","шестьдесят":"d3","семьдесят":"b0","восемьдесят":"39","девяносто":"eb","сто":"78","двести":"2a","триста":"26","четыреста":"cc","пятьсот":"15","шестьсот":"db","семьсот":"33","восемьсот":"71","девятьсот":"8d","одна":"e9","две":"6b","тысяча":"42","тысячи":"a4","тысяч":"f3","миллион":"f1"};
+var UNITS = "ноль один два три четыре пять шесть семь восемь девять десять одиннадцать двенадцать тринадцать четырнадцать пятнадцать шестнадцать семнадцать восемнадцать девятнадцать".split(" ");
+var TENS = "двадцать тридцать сорок пятьдесят шестьдесят семьдесят восемьдесят девяносто".split(" ");
+var HUNDREDS = "сто двести триста четыреста пятьсот шестьсот семьсот восемьсот девятьсот".split(" ");
+function under1000(x, feminine) {
+  var out = [], h = Math.floor(x / 100), r = x % 100;
+  if (h) out.push(HUNDREDS[h - 1]);
+  if (r >= 20) { out.push(TENS[Math.floor(r / 10) - 2]); r %= 10; }
+  if (r) out.push(feminine && r === 1 ? "одна" : feminine && r === 2 ? "две" : UNITS[r]);
+  return out;
+}
+function numberWords(n) {
+  if (n === 0) return ["ноль"];
+  if (n === 1000000) return ["миллион"];
+  var th = Math.floor(n / 1000), out = [];
+  if (th === 1) out.push("тысяча");
+  else if (th) {
+    var last = th % 10, two = th % 100;
+    out = under1000(th, true);
+    out.push(last === 1 && two !== 11 ? "тысяча" : last >= 2 && last <= 4 && (two < 12 || two > 14) ? "тысячи" : "тысяч");
+  }
+  return out.concat(under1000(n % 1000));
+}
+function playable(word, url) {
+  var probe = document.createElement("audio");
+  if (!url || url.indexOf(encodeURIComponent("Ru-" + word + ".ogg")) === -1) return url;
+  if (probe.canPlayType('audio/ogg; codecs="vorbis"')) return url;
+  var name = encodeURIComponent("Ru-" + word + ".ogg");
+  return "https://upload.wikimedia.org/wikipedia/commons/transcoded/" + MD5[word][0] + "/" + MD5[word] + "/" + name + "/" + name + ".mp3";
+}
+
+function Numbers({ recordings }) {
   var [max, setMax] = useState(20);
-  var draw = function (m) { return Math.floor(Math.random() * (m + 1)); };
-  var [n, setN] = useState(function () { return draw(20); });
+  var [clips, setClips] = useState(null);      // word -> url, or null
+  var [n, setN] = useState(null);
   var [typed, setTyped] = useState("");
-  var [result, setResult] = useState(null);   // "right" | "wrong" | null
+  var [result, setResult] = useState(null);    // "right" | "wrong" | null
   var [streak, setStreak] = useState(0);
-  var input = useRef(null);
-  var canSpeak = typeof window !== "undefined" && !!window.speechSynthesis;
-  // Held so the browser cannot discard the utterance before it has played.
-  var utter = useRef(null);
-  var wait = useRef(null);
-  var [silent, setSilent] = useState(false);
-  useEffect(function () {
-    // Voices load lazily; asking early means they are there by the first tap.
-    if (canSpeak) window.speechSynthesis.getVoices();
-    return function () { clearTimeout(wait.current); if (canSpeak) window.speechSynthesis.cancel(); };
-  }, []);
-  var say = function (value) {
-    if (!canSpeak) return;
-    var ss = window.speechSynthesis;
-    var u = new SpeechSynthesisUtterance(String(value));
-    u.lang = "ru-RU"; u.rate = 0.84;
-    try { var v = getVoice && getVoice(); if (v) u.voice = v; } catch (e) {}
-    utter.current = u;
-    clearTimeout(wait.current);
-    setSilent(false);
-    u.onstart = function () { clearTimeout(wait.current); setSilent(false); };
-    u.onerror = function (e) {
-      if (e && (e.error === "interrupted" || e.error === "canceled")) return;
-      clearTimeout(wait.current); setSilent(true);
-    };
-    var go = function () {
-      if (ss.paused) ss.resume();
-      ss.speak(u);
-      wait.current = setTimeout(function () { setSilent(true); }, 3000);
-    };
-    // A cancel() right before speak() makes Chrome drop the new utterance, so
-    // only cancel when something is playing, and then give it a moment.
-    if (ss.speaking || ss.pending) { ss.cancel(); setTimeout(go, 150); }
-    else go();
+  var [failed, setFailed] = useState(false);
+  var [tries, setTries] = useState(0);
+  var player = useRef(null), run = useRef(0);
+
+  // A number can be asked only if every word of it has a recording.
+  var draw = function (m, have) {
+    for (var i = 0; i < 300; i++) {
+      var v = Math.floor(Math.random() * (m + 1));
+      if (numberWords(v).every(function (w) { return have[w]; })) return v;
+    }
+    return null;
   };
+  useEffect(function () {
+    var dead = false;
+    setFailed(false);
+    recordings(Object.keys(MD5)).then(function (have) {
+      if (dead) return;
+      var first = draw(max, have);
+      setClips(have); setN(first); setFailed(first === null);
+    }, function () { if (!dead) setFailed(true); });
+    return function () { dead = true; run.current++; if (player.current) player.current.pause(); };
+  }, [tries]);
+
+  var say = function (value) {
+    if (!clips || value === null) return;
+    if (!player.current) player.current = new Audio();
+    var a = player.current, mine = ++run.current;
+    var list = numberWords(value), i = 0;
+    setFailed(false);
+    var next = function () {
+      if (mine !== run.current || i >= list.length) return;
+      var word = list[i++];
+      a.onended = next;
+      a.onerror = function () { if (mine === run.current) setFailed(true); };
+      a.src = playable(word, clips[word]);
+      var p = a.play();
+      if (p && p.catch) p.catch(function (e) { if (mine === run.current && e.name !== "AbortError") setFailed(true); });
+    };
+    next();
+  };
+  // Choosing a range or moving on plays the new number; the entry box is left
+  // alone so the phone keyboard doesn't jump up over the buttons.
   var fresh = function (m) {
-    var value = draw(m);
+    if (!clips) return;
+    var value = draw(m, clips);
     setN(value); setTyped(""); setResult(null); say(value);
-    if (input.current) input.current.focus();
   };
   var check = function (e) {
     e.preventDefault();
     if (result) { fresh(max); return; }
-    if (!typed) return;
+    if (!typed || n === null) return;
     var ok = Number(typed) === n;
     setResult(ok ? "right" : "wrong");
     setStreak(ok ? streak + 1 : 0);
   };
-  if (!canSpeak) return <div style={col}>This browser has no speech voice, so the listening game can't run here.</div>;
   return (
     <div style={col}>
       <div style={row}>
@@ -205,27 +258,30 @@ function Numbers({ getVoice }) {
             aria-pressed={max === l.max} onClick={function () { setMax(l.max); setStreak(0); fresh(l.max); }}>{l.label}</button>;
         })}
       </div>
-      <button style={Object.assign({}, wide, { fontSize: 18 })} onClick={function () { say(n); }}>🔊 Play the number</button>
-      {silent && (
+      <button style={Object.assign({}, wide, { fontSize: 18 })} disabled={!clips} onClick={function () { say(n); }}>
+        {clips ? "🔊 Play the number" : "Loading recordings…"}</button>
+      {failed && (
         <div role="alert" style={{ fontSize: 13, color: "#9d4630" }}>
-          No sound came out. Check that the phone isn't on silent and that a Russian text-to-speech voice is installed in its settings.
+          The recording didn't load. Check your connection, then{" "}
+          <button style={wide} onClick={function () { setTries(tries + 1); }}>try again</button>
         </div>
       )}
       <form onSubmit={check} style={row}>
-        <input ref={input} value={typed} inputMode="numeric" autoComplete="off" aria-label="The number you heard, in digits"
+        <input value={typed} inputMode="numeric" autoComplete="off" aria-label="The number you heard, in digits"
           readOnly={!!result} onChange={function (e) { setTyped(e.target.value.replace(/\D/g, "")); }}
           style={{ fontSize: 24, width: 160, textAlign: "center", border: "none", borderBottom: "2px solid #2a1f14", background: "none" }} />
         <button type="submit" style={wide}>{result ? "Next" : "Check"}</button>
       </form>
       <div role="status">{result === "right" ? "Correct!" : result === "wrong" ? "It was " + n.toLocaleString("en-US") + "." : ""}</div>
       <div style={{ fontSize: 12, color: "rgba(0,0,0,.5)" }}>In a row: {streak}</div>
+      <div style={{ fontSize: 11, color: "rgba(0,0,0,.45)" }}>Native speakers’ recordings from Wikimedia Commons</div>
     </div>
   );
 }
 
-export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", munch: "Числоед" };
+export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", cross: "Crossword", munch: "Числоед" };
 
-export default function Games({ game, vocab, getVoice, onBack }) {
+export default function Games({ game, vocab, recordings, onBack }) {
   var words = gameWords(vocab);
   return (
     <>
@@ -233,9 +289,10 @@ export default function Games({ game, vocab, getVoice, onBack }) {
         <span className="pti">{GAME_NAMES[game]}</span>
         <button className="ab" onClick={onBack}>← Back</button>
       </div>
-      {game === "numbers" ? <Numbers getVoice={getVoice} />
+      {game === "numbers" ? <Numbers recordings={recordings} />
         : game === "munch" ? <Muncher />
         : !words.length ? <div style={col}>Save some words while you read and they will turn up here.</div>
+        : game === "cross" ? <Crossword words={words} />
         : game === "hang" ? <Hangman words={words} />
         : <Scramble words={words} />}
     </>
