@@ -164,10 +164,34 @@ function hand() {
   return { deck: deck, me: deck.splice(0, 2), ai: deck.splice(0, 2), done: false };
 }
 
+// The words that fill the screen when the banker takes the hand. Change them
+// here: the first line is the saying, the second (may be empty) its author.
+var LOSS_LINE = "Карта не лошадь — к утру повезёт";
+var LOSS_BY = "";
+
+function LossLine({ onDone }) {
+  useEffect(function () { var t = setTimeout(onDone, 5000); return function () { clearTimeout(t); }; }, []);
+  var stars = [[8, 14], [84, 10], [20, 30], [70, 26], [46, 8], [10, 62], [88, 58], [30, 80], [66, 84], [50, 70], [92, 36], [4, 40]];
+  return (
+    <div role="status" style={{ position: "fixed", inset: 0, zIndex: 1100, pointerEvents: "none", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 24, textAlign: "center", background: "rgba(20,10,6,.82)", animation: "ll-fade 5s ease forwards" }}>
+      <style>{"@keyframes ll-fade{0%{opacity:0}8%,70%{opacity:1}100%{opacity:0}}@keyframes ll-in{from{transform:scale(.3)}to{transform:scale(1)}}@keyframes ll-spark{0%,100%{transform:scale(0) rotate(0)}50%{transform:scale(1.3) rotate(90deg)}}@media(prefers-reduced-motion:reduce){.ll *{animation:none!important}}"}</style>
+      <div className="ll">
+        {stars.map(function (p, i) {
+          return <span key={i} aria-hidden="true" style={{ position: "absolute", left: p[0] + "%", top: p[1] + "%", color: "#ffd75e", fontSize: 22 + (i % 3) * 12, transform: "scale(0)", animation: "ll-spark 1.1s ease-in-out " + (i % 6) * 0.22 + "s 4" }}>✦</span>;
+        })}
+        <div style={{ fontFamily: "'Old Standard TT',serif", fontSize: "clamp(30px, 9vw, 56px)", lineHeight: 1.25, color: "#ffe9a8", textShadow: "0 0 18px rgba(255,200,80,.8)", animation: "ll-in .7s cubic-bezier(.2,1.4,.4,1)" }}>{LOSS_LINE}</div>
+        {LOSS_BY && <div style={{ marginTop: 14, fontSize: 18, color: "#f3dfb0" }}>— {LOSS_BY}</div>}
+      </div>
+    </div>
+  );
+}
+
 export function Ochko() {
   var [g, setG] = useState(hand);
   var [tally, setTally] = useState({ me: 0, ai: 0 });
   var [fx, cheer] = useCheer(true);
+  var [lost, setLost] = useState(0);
+  var [seen, setSeen] = useState(0);
   var end = function (me, deck) {
     var ai = g.ai.slice(); deck = deck.slice();
     if (total(me) <= 21 && !golden(me)) while (total(ai) < 17) ai.push(deck.shift());
@@ -175,6 +199,7 @@ export function Ochko() {
     setG({ deck: deck, me: me, ai: ai, done: true });
     setTally({ me: tally.me + (w ? 1 : 0), ai: tally.ai + (w ? 0 : 1) });
     cheer(w);
+    if (!w) setLost(function (n) { return n + 1; });
   };
   var more = function () {
     var deck = g.deck.slice(), me = g.me.concat(deck.shift());
@@ -184,6 +209,7 @@ export function Ochko() {
   return (
     <div lang="ru" style={felt}>
       {fx}
+      {lost > seen && <LossLine key={lost} onDone={function () { setSeen(lost); }} />}
       <div style={{ fontSize: 13 }}>Вы: {tally.me} · Банкир: {tally.ai}</div>
       <div style={{ fontSize: 14 }}>Банкир{g.done ? ": " + total(g.ai) : ""}</div>
       <div style={row}>{g.ai.map(function (c, i) { return g.done || i === 0 ? <Card key={c.id} c={c} /> : <Card key={c.id} back />; })}</div>
