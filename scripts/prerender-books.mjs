@@ -148,7 +148,7 @@ for (const book of books) {
   const url = `${ORIGIN}/book/${slug}/`;
   const translator = translatorOf(book.translationNote);
   const hasEn = !!book.parallelEn;
-  const hasAudio = !!(book.publicAudiobook || (book.audiobook && book.publicAudio === true));
+  const hasAudio = !!(book.videos && Object.keys(book.videos).length);
   const kind = CATEGORY_EN[book.category] || "work";
 
   // The Translations shelf runs the other way round: the Russian is a

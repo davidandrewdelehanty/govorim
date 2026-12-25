@@ -84,25 +84,13 @@ export default function handler(req, res) {
       continue;
     }
     if (publicSite && !(entry && entry.public === true)) continue;
-    // Audio is opted in separately from the text. Most public books are
-    // text-only, so the audiobook block is dropped rather than left pointing at
-    // recordings the public build never ships.
+    // The public site plays YouTube only: recordings hosted in R2 (LibriVox
+    // included) are never offered there, so the audiobook block is dropped.
     if (publicSite && entry.audiobook) {
-      // "publicAudiobook" is a second recording for the public site only. It
-      // exists because a book can have a commercial recording here -- often a
-      // hand-aligned one -- and a public-domain LibriVox reading that is the
-      // only one the public site may ship. Without it the two would have to be
-      // separate catalogue entries pointing at the same text.
-      if (entry.publicAudiobook) {
-        books.push(Object.assign({}, entry, { audiobook: entry.publicAudiobook }));
-        continue;
-      }
-      if (entry.publicAudio !== true) {
-        const noAudio = Object.assign({}, entry);
-        delete noAudio.audiobook;
-        books.push(noAudio);
-        continue;
-      }
+      const noAudio = Object.assign({}, entry);
+      delete noAudio.audiobook;
+      books.push(noAudio);
+      continue;
     }
     books.push(entry);
   }

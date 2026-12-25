@@ -96,24 +96,7 @@ for (const e of publicEntries) {
     keepDirs.add("audio-sync-en/" + path.posix.normalize(e.parallelEn));
     slugs.add(String(e.parallelEn).replace(/-en$/, ""));
   }
-  // Audio opts in separately — see api/catalogue.js. A public book without
-  // publicAudio ships its text and nothing else.
-  // A publicAudiobook overrides the private recording on the public site (see
-  // api/catalogue.js), so its chapter files must survive the prune whether or
-  // not publicAudio is set — otherwise the public build ships a catalogue
-  // entry pointing at JSONs that were deleted from under it.
-  const audio = e.publicAudiobook || (e.publicAudio === true ? e.audiobook : null);
-  if (audio && Array.isArray(audio.chapters)) {
-    for (const ch of audio.chapters) {
-      if (!ch) continue;                          // an unrecorded leading section
-      const norm = path.posix.normalize(String(ch));
-      keepFiles.add(norm);
-      const dir = path.posix.dirname(norm);       // audio/<slug>
-      if (dir && dir !== ".") keepDirs.add(dir);
-      const parts = dir.split("/");
-      if (parts.length > 1) slugs.add(parts[parts.length - 1]);
-    }
-  }
+  // No chapter audio files: the public site plays YouTube only.
   // Paragraph->seconds sync maps for the jump-here buttons. They contain
   // nothing but integers keyed by paragraph index — no text — but they only
   // make sense for books whose text ships, so they follow the book.
