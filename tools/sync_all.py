@@ -77,7 +77,7 @@ def run(entry, verbose=True):
         # English is paired by stanza — 54 entries against 770 lines — and cost
         # Коляска its arrows over 90 against 94.
         #
-        # What actually guards this: a paragraph is anchored only on a 0.6
+        # What actually guards this: a paragraph is anchored only on an 80%
         # match against the transcript, the map must come out monotonic, and a
         # chapter under 25% anchored is thrown away. None of those need a
         # translation to work.
@@ -107,3 +107,17 @@ def run(entry, verbose=True):
     med = sorted(rates)[len(rates)//2] if rates else 0
     return {'book': base, 'chapters': made, 'no_transcript': notrans,
             'mismatch': mismatch, 'skipped': skipped, 'median_anchor': med}
+
+
+def main():
+    """python3 tools/sync_all.py <slug> [<slug> ...]  — rebuild those books' maps."""
+    idx = json.load(io.open('private/books/index.json', encoding='utf-8'))
+    want = set(sys.argv[1:])
+    books = [b for b in idx if b.get('slug') in want and b.get('videos')]
+    if not books:
+        sys.exit('usage: python3 tools/sync_all.py <slug> ...  (a catalogue book with videos)')
+    for b in books:
+        print(run(b))
+
+if __name__ == '__main__':
+    main()

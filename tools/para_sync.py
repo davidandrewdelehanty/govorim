@@ -13,6 +13,10 @@ import re, io, json, sys, difflib, bisect
 sys.path.insert(0, 'tools')
 from vtt_tokens import load, norm
 
+# How much of a paragraph's opening must be found, in order, in the transcript
+# before it gets a jump point.
+MIN_MATCH = 0.8
+
 def paragraphs_of_chunk(chunk):
     return [re.sub(r'<[^>]+>', '', p) for p in re.findall(r'<p>(.*?)</p>', chunk, re.S)]
 
@@ -72,7 +76,7 @@ def align_chapter(paras, toks, t0, t1, play=False):
     # once instead, and a position is scored only where one of the probe's
     # first three words occurs — a few dozen candidates rather than several
     # hundred, with the same answer, because a ten-word window sharing none of
-    # those three words cannot reach 0.6 anyway. place_scattered.py has worked
+    # those three words cannot reach MIN_MATCH anyway. place_scattered.py has worked
     # this way from the start; this brings the paragraph aligner in line.
     where = {}
     for i, w in enumerate(words):
@@ -106,7 +110,7 @@ def align_chapter(paras, toks, t0, t1, play=False):
             if r > best[0]:
                 best = (r, times[j])
                 if r > 0.95: break
-        return best[1] if best[0] >= 0.6 else None
+        return best[1] if best[0] >= MIN_MATCH else None
 
     cum_at = []
     cum = 0

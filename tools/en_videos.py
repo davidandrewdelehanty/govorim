@@ -42,6 +42,7 @@ VTT = "tools/vtt/%s.en.vtt"
 SYNC = "public/books/audio-sync-en/%s"
 BLOCKED = "tools/hunt-blocked.txt"
 RATE_LO, RATE_HI = 0.25, 0.70          # seconds per English word: a reading, not a summary
+MIN_MATCH = 0.8                        # a paragraph needs this much to get a jump point
 CH_MIN = 0.72                          # a chapter opening must match this well
 SEARCH_N = 20
 PROBE_MAX = 16
@@ -215,7 +216,7 @@ def para_sync(paras, tr, t_lo, t_hi):
             continue
         op = w[:12]
         s, j = tr.find(op, cur, hi)
-        if j is not None and s >= 0.6:
+        if j is not None and s >= MIN_MATCH:
             m[k] = round(tr.times[j], 1)
             cur = j + len(op) // 2
     return m
