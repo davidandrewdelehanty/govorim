@@ -62,6 +62,7 @@ async function sameAsCandidates(words, signal, timeLeft) {
 }
 import { lemmaCandidates } from "../lib/morph.js";
 import { pymorphyLemmas } from "../lib/lemmatable.js";
+import { phraseForms, wikipediaPhrase } from "../lib/phrase.js";
 import { mtLookup } from "../lib/mt.js";
 import { bibleLookup } from "../lib/bible.js";
 
@@ -858,13 +859,20 @@ export default async function handler(req, res) {
     if (!rlP.ok) return res.status(429).json({ error: rlP.reason });
 
     const ctrlP = new AbortController();
-    const tP = setTimeout(function () { ctrlP.abort(); }, 4500);
+    const tP = setTimeout(function () { ctrlP.abort(); }, 7000);
     const deyoP = pr.replace(/\u0451/g, "\u0435");
-    const cands = pr === deyoP ? [pr] : [pr, deyoP];
+    // As printed, then the nominative spellings («саудовской аравии» →
+    // «саудовская аравия»); existingTitles says which have a page at all.
+    const forms = phraseForms(pr);
     const songP = !!(req.query && req.query.song === "1");
     try {
+      const cands = pr === deyoP ? [pr] : [pr, deyoP];
+      try {
+        const live = await existingTitles(forms.filter(function (f) { return cands.indexOf(f) < 0; }), ctrlP.signal);
+        live.slice(0, 2).forEach(function (f) { cands.push(f); });
+      } catch (e) { /* the printed form is still tried */ }
       if (process.env.YANDEX_DICT_KEY) {
-        for (const c of cands) {
+        for (const c of cands.concat(forms.slice(1, 3).filter(function (f) { return cands.indexOf(f) < 0; }))) {
           const defs = await yandexLookup(c, "ru-en", ctrlP.signal);
           if (defs.length) {
             const entry = buildEntry(defs, pr, c);
@@ -886,6 +894,16 @@ export default async function handler(req, res) {
             res.setHeader("Cache-Control", "public, s-maxage=604800, stale-while-revalidate=86400");
             return res.status(200).json(Object.assign({ phrase: pr }, built));
           }
+        }
+      }
+      // A proper name — a country, a square, a person — is in the
+      // encyclopaedia rather than the dictionary. Only asked when the text
+      // capitalises it.
+      if (req.query.cap === "1") {
+        const named = await wikipediaPhrase(forms, ctrlP.signal);
+        if (named) {
+          res.setHeader("Cache-Control", "public, s-maxage=604800, stale-while-revalidate=86400");
+          return res.status(200).json(Object.assign({ phrase: pr, word: pr }, named));
         }
       }
       // The glossary only after every dictionary — see isSlangEntry.

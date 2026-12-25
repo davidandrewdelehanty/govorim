@@ -2490,6 +2490,44 @@ function ProgressPanel(props) {
 // and on a line break, and an abbreviation like «т. д.» does not end a
 // sentence. Trimmed to something a popup can hold.
 var RU_ABBR = /(^|\s)(т|д|г|гг|в|вв|см|стр|им|проф|акад|ул|пр|обл|руб|коп|мин|тыс|млн|млрд|н|э|др|пр)\.$/i;
+// A dictionary's meanings, each cut to its plain core: asides in brackets and
+// the explanation after a colon or dash go. Every sense is kept — which one the
+// sentence means is the reader's call — and the full text is a tap away.
+function shortSenses(text) {
+  var s = String(text || "").trim();
+  if (s.length <= 60) return s ? [s] : [];
+  var flat = s;
+  for (var i = 0; i < 3; i++) flat = flat.replace(/\s*[(\[][^()\[\]]*[)\]]/g, "");
+  var out = [];
+  flat.split(/\s*;\s*/).forEach(function(part){
+    var p = part.split(/:\s| — | – /)[0].trim();
+    if (p.length > 60) {
+      var bits = p.split(/,\s*/), keep = bits[0];
+      for (var j = 1; j < bits.length && (keep + ", " + bits[j]).length <= 60; j++) keep += ", " + bits[j];
+      p = keep.length > 90 ? keep.slice(0, 80).replace(/\s+\S*$/, "") + "…" : keep;
+    }
+    p = p.replace(/[.,:]+$/, "");
+    if (p && out.indexOf(p) < 0) out.push(p);
+  });
+  return out.length ? out : [s];
+}
+function Meaning({ text, ru, bare }) {
+  var [full, setFull] = useState(false);
+  useEffect(function(){ setFull(false); }, [text]);
+  var senses = shortSenses(text);
+  var cut = senses.join("; ") !== String(text || "").trim();
+  var cls = "ptr" + (ru ? " ptr-ru" : "");
+  var body = !cut || full ? text
+    : senses.length > 1 ? senses.map(function(s, i){ return <div key={i}>{(i + 1) + ". " + s}</div>; }) : senses[0];
+  return (
+    <div className={bare ? undefined : cls} lang={ru ? "ru" : undefined}>
+      {body}
+      {cut && <button type="button" onClick={function(e){ e.stopPropagation(); setFull(!full); }}
+        style={{ display: "block", background: "none", border: "none", padding: "4px 0 0", fontSize: 12, textDecoration: "underline", cursor: "pointer", color: "inherit", opacity: 0.6 }}>{full ? "Shorter" : "Full definition"}</button>}
+    </div>
+  );
+}
+
 function sentenceAround(text, pos, maxLen) {
   var t = String(text || "");
   if (!t || typeof pos !== "number" || pos < 0 || pos >= t.length) return "";
@@ -12676,6 +12714,10 @@ export default function App() {
       var x = String(w || "").toLowerCase().replace(/ё/g, "е");
       return x.length >= 3 && !phraseSkip[x];
     };
+    var isCap = function(w){ return /^[А-ЯЁ]/.test(String(w || "")); };
+    var capped = {};
+    if (isCap(prev) || isCap(word)) capped[String(prev).toLowerCase() + " " + word.toLowerCase()] = 1;
+    if (isCap(next) || isCap(word)) capped[word.toLowerCase() + " " + String(next).toLowerCase()] = 1;
     var tries = [];
     if (usable(prev)) tries.push(prev.toLowerCase() + " " + word.toLowerCase());
     if (usable(next)) tries.push(word.toLowerCase() + " " + next.toLowerCase());
@@ -12701,7 +12743,7 @@ export default function App() {
         });
       };
       if (hit !== undefined) { land(hit); return; }
-      authFetch("/api/define?phrase=" + encodeURIComponent(ph) + (defSongRef.current ? "&song=1" : ""))
+      authFetch("/api/define?phrase=" + encodeURIComponent(ph) + (defSongRef.current ? "&song=1" : "") + (capped[ph] ? "&cap=1" : "") + "&v=2")
         .then(function(r){ return r.ok ? r.json() : null; })
         .then(function(d){
           var ok = d && d.translation ? d : null;
@@ -12711,6 +12753,16 @@ export default function App() {
         .catch(function(){});
     });
   };
+  // Words that make one thing together open as that thing; the single word
+  // stays a tap away. Once per look-up, so choosing the word sticks.
+  useEffect(function(){
+    if (!popup || popup.loading || popup.asPhrase || popup.autoPhrased) return;
+    var found = (popup.phrases || []).filter(function(x){ return x && x.data && !x.isWord; });
+    if (!found.length) return;
+    found.sort(function(a, b){ return b.phrase.split(" ").length - a.phrase.split(" ").length; });
+    setPopup(function(p){ return p ? Object.assign({}, p, { autoPhrased: true }) : p; });
+    readAsPhrase(found[0]);
+  }, [popup && popup.loading, popup && popup.phrases]);
   // Reading the phrase instead of the word: the popup keeps its place in the
   // text and its sentence, and takes the phrase's entry. Saving from here
   // saves the phrase, which is the point of offering it.
@@ -15626,7 +15678,7 @@ export default function App() {
       // actually clicked, which is the one form we can never get wrong.
       lemma: lemma,
       forms: fallbackRu && fallbackRu.toLowerCase() !== lemma.toLowerCase() ? [fallbackRu] : [],
-      en: (data.translation || "").trim(),
+      en: shortSenses(data.translation).join("; "),
       pos: (data.partOfSpeech || "").trim(),
       aspect: (data.aspect || "").trim(),
       grammar: (data.grammar || "").trim(),
@@ -30676,8 +30728,8 @@ quizMode ? (
                         <>
                           <div className="pnoen">{d.definitionSource === "bible" ? "Not in the dictionaries \u00b7 a word of the Bible" : "No English Wiktionary Definition"}</div>
                           {senses.length > 1
-                            ? <ol className="pru-list ptr-ru" lang="ru">{senses.map(function(sn, i){ return <li key={i}>{sn}</li>; })}</ol>
-                            : <div className="ptr ptr-ru" lang="ru">{senses[0]}</div>}
+                            ? <ol className="pru-list ptr-ru" lang="ru">{senses.map(function(sn, i){ return <li key={i}><Meaning text={sn} ru={true} bare={true} /></li>; })}</ol>
+                            : <Meaning text={senses[0]} ru={true} />}
                           {gram && <div className="pgr">{gram}</div>}
                         </>
                       );
@@ -30685,7 +30737,7 @@ quizMode ? (
                     return (
                       <>
                         {d.definitionRu && <div className="pdru">{d.definitionRu}</div>}
-                        <div className="ptr">{d.translation}</div>
+                        <Meaning text={d.translation} />
                         {gram && <div className="pgr">{gram}</div>}
                       </>
                     );
@@ -30832,6 +30884,7 @@ quizMode ? (
                   {popup.data.definitionSource === "yandex" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}><a href="https://yandex.com/dev/dictionary/" target="_blank" rel="noreferrer" style={{color:"inherit"}}>Powered by Yandex.Dictionary</a></div>}
                   {popup.data.definitionSource === "wiktionary" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}><a href={popup.data.sourceUrl || "https://en.wiktionary.org/"} target="_blank" rel="noreferrer" style={{color:"inherit"}}>Wiktionary</a>{" \u00b7 "}<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" style={{color:"inherit"}}>CC BY-SA 4.0</a></div>}
                   {popup.data.definitionSource === "ruwiktionary" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}><a href={popup.data.sourceUrl || "https://ru.wiktionary.org/"} target="_blank" rel="noreferrer" style={{color:"inherit"}}>Викисловарь</a>{" \u00b7 "}<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" style={{color:"inherit"}}>CC BY-SA 4.0</a></div>}
+                  {popup.data.definitionSource === "wikipedia" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}><a href={popup.data.sourceUrl} target="_blank" rel="noreferrer" style={{color:"inherit"}}>Википедия</a>{" \u00b7 "}<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" style={{color:"inherit"}}>CC BY-SA 4.0</a></div>}
                   {popup.data.definitionSource === "mt" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}>{popup.data.mtProvider || "Machine translation"}</div>}
                   {popup.data.definitionSource === "bible" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}><a href={popup.data.sourceUrl || "https://ru.wikisource.org/wiki/%D0%91%D0%AD%D0%90%D0%9D"} target="_blank" rel="noreferrer" style={{color:"inherit"}}>{popup.data.sourceNote || "\u0411\u0438\u0431\u043b\u0435\u0439\u0441\u043a\u0430\u044f \u044d\u043d\u0446\u0438\u043a\u043b\u043e\u043f\u0435\u0434\u0438\u044f \u0430\u0440\u0445\u0438\u043c\u0430\u043d\u0434\u0440\u0438\u0442\u0430 \u041d\u0438\u043a\u0438\u0444\u043e\u0440\u0430 (1891)"}</a>{" \u00b7 "}public domain, on Wikisource</div>}
                   {popup.data.definitionSource === "glossary" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}>{popup.data.sourceUrl
