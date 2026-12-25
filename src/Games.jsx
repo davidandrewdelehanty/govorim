@@ -149,14 +149,38 @@ function Numbers({ getVoice }) {
   var [streak, setStreak] = useState(0);
   var input = useRef(null);
   var canSpeak = typeof window !== "undefined" && !!window.speechSynthesis;
+  // Held so the browser cannot discard the utterance before it has played.
+  var utter = useRef(null);
+  var wait = useRef(null);
+  var [silent, setSilent] = useState(false);
+  useEffect(function () {
+    // Voices load lazily; asking early means they are there by the first tap.
+    if (canSpeak) window.speechSynthesis.getVoices();
+    return function () { clearTimeout(wait.current); if (canSpeak) window.speechSynthesis.cancel(); };
+  }, []);
   var say = function (value) {
     if (!canSpeak) return;
-    window.speechSynthesis.cancel();
+    var ss = window.speechSynthesis;
     var u = new SpeechSynthesisUtterance(String(value));
     u.lang = "ru-RU"; u.rate = 0.84;
-    var v = getVoice && getVoice();
-    if (v) u.voice = v;
-    window.speechSynthesis.speak(u);
+    try { var v = getVoice && getVoice(); if (v) u.voice = v; } catch (e) {}
+    utter.current = u;
+    clearTimeout(wait.current);
+    setSilent(false);
+    u.onstart = function () { clearTimeout(wait.current); setSilent(false); };
+    u.onerror = function (e) {
+      if (e && (e.error === "interrupted" || e.error === "canceled")) return;
+      clearTimeout(wait.current); setSilent(true);
+    };
+    var go = function () {
+      if (ss.paused) ss.resume();
+      ss.speak(u);
+      wait.current = setTimeout(function () { setSilent(true); }, 3000);
+    };
+    // A cancel() right before speak() makes Chrome drop the new utterance, so
+    // only cancel when something is playing, and then give it a moment.
+    if (ss.speaking || ss.pending) { ss.cancel(); setTimeout(go, 150); }
+    else go();
   };
   var fresh = function (m) {
     var value = draw(m);
@@ -181,6 +205,11 @@ function Numbers({ getVoice }) {
         })}
       </div>
       <button style={Object.assign({}, wide, { fontSize: 18 })} onClick={function () { say(n); }}>🔊 Play the number</button>
+      {silent && (
+        <div role="alert" style={{ fontSize: 13, color: "#9d4630" }}>
+          No sound came out. Check that the phone isn't on silent and that a Russian text-to-speech voice is installed in its settings.
+        </div>
+      )}
       <form onSubmit={check} style={row}>
         <input ref={input} value={typed} inputMode="numeric" autoComplete="off" aria-label="The number you heard, in digits"
           readOnly={!!result} onChange={function (e) { setTyped(e.target.value.replace(/\D/g, "")); }}
