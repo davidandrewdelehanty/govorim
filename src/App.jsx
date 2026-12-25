@@ -22347,6 +22347,15 @@ quizMode ? (
                       </div>
                     </div>
 
+                    {/* The goals page, which used to be the first tab. */}
+                    <div className="acct-sec">
+                      <button type="button" className="adm-btn"
+                        onClick={function(){ setShowAcct(false); setAcctNeed(""); grpAfterAuth.current = false; setTab("my"); }}>
+                        {"My " + SITE_NAME_LATIN} →
+                        {goalsOverdue.length > 0 && <span className="bdg qn" title="Goals still short today">{goalsOverdue.length}</span>}
+                      </button>
+                    </div>
+
                     <div className="acct-sec">
                       <div className="acct-h">Username</div>
                       <form className="acct-row" onSubmit={function(e){
@@ -24614,7 +24623,7 @@ quizMode ? (
               short to begin with — they sit beside the name now and the page
               gets the height back. */}
           <div className="tabs">
-            {["my","chat","ranked","leaders","vocab","quotes","forum"].filter(function(t){
+            {["chat","ranked","leaders","vocab","quotes","forum"].filter(function(t){
               if (t === "forum") return FORUM_ENABLED;
               // (Grammar is a page of the Vocab tab now; Music a shelf of the
               // library.)
