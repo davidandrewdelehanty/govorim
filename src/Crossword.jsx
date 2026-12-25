@@ -1,6 +1,7 @@
 // A crossword built from the reader's saved words: the English is the clue,
 // the Russian is the answer.
 import { useEffect, useState } from "react";
+import { useCheer } from "./fx.jsx";
 
 var MAXW = 11, MAXH = 14, MAXWORDS = 10;
 var ABC = "абвгдежзийклмнопрстуфхцчшщъыьэюя".split("");
@@ -106,6 +107,8 @@ export default function Crossword({ words }) {
   var cur = p && p.words[sel.word];
   var solved = !!p && Object.keys(p.cells).every(function (k) { return typed[k] === p.cells[k].ch; });
 
+  var [fx, cheer] = useCheer(true);
+  useEffect(function () { if (solved) cheer(true); }, [solved]);
   var type = function (ch) {
     var k = cur.keys[sel.i];
     var t = Object.assign({}, typed); t[k] = yo(ch); setTyped(t); setChecked(false);
@@ -169,6 +172,7 @@ export default function Crossword({ words }) {
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, maxWidth: 560, margin: "0 auto", padding: "14px 8px" }}>
+      {fx}
       <div lang="ru" style={{ display: "grid", gridTemplateColumns: "repeat(" + p.w + ", " + size + ")" }}>{cells}</div>
       <div role="status" style={{ fontSize: 14, textAlign: "center", minHeight: 36 }}>
         {solved ? "Solved! Молодец!" : cur.num + (cur.down ? " down: " : " across: ") + cur.en + " (" + cur.ru.length + ")"}
@@ -180,7 +184,10 @@ export default function Crossword({ words }) {
         </div>
       )}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-        <button style={wide} onClick={function () { setChecked(true); }}>Check</button>
+        <button style={wide} onClick={function () {
+          setChecked(true);
+          if (Object.keys(typed).some(function (k) { return typed[k] !== p.cells[k].ch; })) cheer(false);
+        }}>Check</button>
         <button style={wide} onClick={function () { var k = cur.keys[sel.i]; type(p.cells[k].ch); }}>Reveal letter</button>
         <button style={wide} onClick={fresh}>New puzzle</button>
       </div>

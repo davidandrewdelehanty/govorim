@@ -1,0 +1,209 @@
+// «Дурак» (two-player подкидной) and «Очко» (Russian twenty-one), both against
+// the computer, with the 36-card deck from sixes to aces. No money, no stakes.
+import { useEffect, useState } from "react";
+import { useCheer } from "./fx.jsx";
+
+var SUITS = [{ s: "♠", name: "пики", red: false }, { s: "♥", name: "червы", red: true }, { s: "♦", name: "бубны", red: true }, { s: "♣", name: "трефы", red: false }];
+var FACE = { 11: "В", 12: "Д", 13: "К", 14: "Т" };
+var NAMES = { 6: "шестёрка", 7: "семёрка", 8: "восьмёрка", 9: "девятка", 10: "десятка", 11: "валет", 12: "дама", 13: "король", 14: "туз" };
+var rank = function (r) { return FACE[r] || String(r); };
+function newDeck() {
+  var d = [];
+  SUITS.forEach(function (u) { for (var r = 6; r <= 14; r++) d.push({ r: r, s: u.s, id: r + u.s }); });
+  for (var i = d.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = d[i]; d[i] = d[j]; d[j] = t; }
+  return d;
+}
+var suitName = function (s) { return SUITS.filter(function (u) { return u.s === s; })[0].name; };
+var action = { fontFamily: "'Literata',serif", fontSize: 16, padding: "10px 24px", borderRadius: 10, cursor: "pointer", border: "1px solid #2a1f14", background: "#2a1f14", color: "#fff" };
+var felt = { maxWidth: 440, margin: "0 auto", padding: "12px 8px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 10 };
+var row = { display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 5 };
+
+function Card({ c, back, onClick, dim }) {
+  var style = { width: 46, height: 66, borderRadius: 7, border: "1px solid #555", display: "inline-flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 0,
+    fontFamily: "'Literata',serif", cursor: onClick ? "pointer" : "default", opacity: dim ? .5 : 1,
+    background: back ? "repeating-linear-gradient(45deg,#7a2632,#7a2632 4px,#93333f 4px,#93333f 8px)" : "#fff" };
+  if (back) return <span style={style} aria-label="Карта рубашкой вверх" />;
+  var red = c.s === "♥" || c.s === "♦";
+  var Tag = onClick ? "button" : "span";
+  return (
+    <Tag onClick={onClick} data-card={c.id} title={NAMES[c.r] + " " + suitName(c.s)} style={Object.assign(style, { color: red ? "#c62828" : "#111" })}>
+      <b style={{ fontSize: 18, lineHeight: 1.1 }}>{rank(c.r)}</b><span style={{ fontSize: 22, lineHeight: 1 }}>{c.s}</span>
+    </Tag>
+  );
+}
+
+// ── Дурак ───────────────────────────────────────────────────────────────
+var cost = function (c, trump) { return c.r + (c.s === trump ? 100 : 0); };
+var beats = function (d, a, trump) { return d.s === a.s ? d.r > a.r : d.s === trump && a.s !== trump; };
+var other = function (p) { return p === "me" ? "ai" : "me"; };
+var sorted = function (hand, trump) { return hand.slice().sort(function (a, b) { return cost(a, trump) - cost(b, trump); }); };
+var without = function (hand, c) { return hand.filter(function (x) { return x.id !== c.id; }); };
+
+function deal() {
+  var deck = newDeck();
+  var me = deck.splice(0, 6), ai = deck.splice(0, 6);
+  var trump = deck[deck.length - 1];                 // turned up under the deck, drawn last
+  var low = function (h) { return Math.min.apply(null, h.filter(function (c) { return c.s === trump.s; }).map(function (c) { return c.r; }).concat(99)); };
+  var first = low(ai) < low(me) ? "ai" : "me";
+  return { deck: deck, trump: trump, me: me, ai: ai, table: [], attacker: first, limit: 6, taking: false, over: "",
+    msg: first === "me" ? "Ваш ход." : "Ходит компьютер." };
+}
+
+var onTable = function (g, c) {
+  return g.table.some(function (p) { return p.a.r === c.r || (p.d && p.d.r === c.r); });
+};
+var open = function (g) { return g.table.filter(function (p) { return !p.d; })[0]; };
+var canAttack = function (g, c) { return !g.table.length || (g.table.length < g.limit && onTable(g, c)); };
+
+function attack(g, c) {
+  var who = g.attacker, next = Object.assign({}, g, { table: g.table.concat({ a: c, d: null }), msg: "" });
+  next[who] = without(g[who], c);
+  return next;
+}
+function defend(g, c) {
+  var who = other(g.attacker), target = open(g);
+  var next = Object.assign({}, g, { table: g.table.map(function (p) { return p === target ? { a: p.a, d: c } : p; }), msg: "" });
+  next[who] = without(g[who], c);
+  return next;
+}
+// The bout is over: cards go to the discard or to the defender, hands are
+// filled to six (attacker first), and the turn passes or stays.
+function finish(g, took) {
+  var att = g.attacker, def = other(att);
+  var next = Object.assign({}, g, { table: [], taking: false, deck: g.deck.slice(), me: g.me.slice(), ai: g.ai.slice() });
+  if (took) g.table.forEach(function (p) { next[def].push(p.a); if (p.d) next[def].push(p.d); });
+  [att, def].forEach(function (p) { while (next[p].length < 6 && next.deck.length) next[p].push(next.deck.shift()); });
+  next.attacker = took ? att : def;
+  next.limit = Math.min(6, next[other(next.attacker)].length);
+  next.msg = next.attacker === "me" ? "Ваш ход." : "Ходит компьютер.";
+  if (!next.deck.length && (!next.me.length || !next.ai.length)) {
+    next.over = !next.me.length && !next.ai.length ? "draw" : !next.me.length ? "win" : "lose";
+    next.msg = next.over === "draw" ? "Ничья!" : next.over === "win" ? "Вы выиграли! Дурак — компьютер." : "Вы остались в дураках.";
+  }
+  return next;
+}
+// One step of the computer's play, or null when it is the reader's move.
+function computer(g) {
+  if (g.over) return null;
+  var t = g.trump.s;
+  if (g.attacker === "ai") {
+    if (open(g) && !g.taking) return null;
+    // Throw in only cheap cards while the deck lasts.
+    var add = sorted(g.ai, t).filter(function (c) { return canAttack(g, c) && (!g.table.length || !g.deck.length || (c.s !== t && c.r < 12)); })[0];
+    if (add) return attack(g, add);
+    return finish(g, g.taking);
+  }
+  var target = open(g);
+  if (!target || g.taking) return null;
+  var best = sorted(g.ai, t).filter(function (c) { return beats(c, target.a, t); })[0];
+  // A high trump is worth keeping early in the game.
+  if (!best || (best.s === t && best.r >= 12 && g.deck.length > 8 && target.a.r < 10)) return Object.assign({}, g, { taking: true, msg: "Компьютер берёт. Подкиньте ещё или нажмите «Пусть берёт»." });
+  return defend(g, best);
+}
+
+export function Durak() {
+  var [g, setG] = useState(deal);
+  var [fx, cheer] = useCheer(true);
+  useEffect(function () {
+    var next = computer(g);
+    if (!next) return;
+    var id = setTimeout(function () { setG(next); }, 800);
+    return function () { clearTimeout(id); };
+  }, [g]);
+  useEffect(function () { if (g.over === "win" || g.over === "lose") cheer(g.over === "win"); }, [g.over]);
+  var t = g.trump.s;
+  var mineToAttack = g.attacker === "me" && !g.over && (!open(g) || g.taking);
+  var mineToDefend = g.attacker === "ai" && !g.over && !g.taking && !!open(g);
+  var usable = function (c) { return mineToAttack ? canAttack(g, c) : mineToDefend ? beats(c, open(g).a, t) : false; };
+  var play = function (c) { if (usable(c)) setG(mineToAttack ? attack(g, c) : defend(g, c)); };
+  return (
+    <div lang="ru" style={felt}>
+      {fx}
+      <div style={{ fontSize: 13 }}>Компьютер: {g.ai.length} · Колода: {g.deck.length} · Козырь: <b style={{ color: t === "♥" || t === "♦" ? "#c62828" : "#111" }}>{suitName(t)} {t}</b></div>
+      <div style={row}>{g.ai.map(function (c) { return <Card key={c.id} back />; })}</div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, minHeight: 130, width: "100%", background: "#2f6b45", borderRadius: 14, padding: 10 }}>
+        {g.deck.length > 0 && <div style={{ textAlign: "center", color: "#fff", fontSize: 11 }}><Card c={g.trump} /><div>козырь</div></div>}
+        <div style={Object.assign({}, row, { flex: 1, gap: 8 })}>
+          {g.table.map(function (p) {
+            return (
+              <div key={p.a.id} style={{ position: "relative", width: 60, height: 92 }}>
+                <Card c={p.a} />
+                {p.d && <span style={{ position: "absolute", left: 14, top: 30, transform: "rotate(10deg)" }}><Card c={p.d} /></span>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div role="status" style={{ minHeight: 22, fontSize: 15 }}>{g.msg || (mineToDefend ? "Отбивайтесь или берите." : "")}</div>
+      <div style={row}>{sorted(g.me, t).map(function (c) { return <Card key={c.id} c={c} dim={!usable(c)} onClick={function () { play(c); }} />; })}</div>
+      <div style={row}>
+        {mineToDefend && <button style={action} onClick={function () { setG(Object.assign({}, g, { taking: true, msg: "Вы берёте." })); }}>Беру</button>}
+        {mineToAttack && g.table.length > 0 && <button style={action} onClick={function () { setG(finish(g, g.taking)); }}>{g.taking ? "Пусть берёт" : "Бито"}</button>}
+        {g.over && <button style={action} onClick={function () { setG(deal()); }}>Новая игра</button>}
+      </div>
+      <details style={{ fontSize: 13, color: "rgba(0,0,0,.65)", textAlign: "left" }}>
+        <summary lang="en">How to play</summary>
+        <p lang="en">Get rid of your cards. Beat each attack with a higher card of the same suit, or with a trump (козырь). The attacker may add cards whose rank is already on the table. «Беру» takes the cards, «Бито» ends a beaten attack. Whoever is left holding cards once the deck is gone is the дурак.</p>
+      </details>
+    </div>
+  );
+}
+
+// ── Очко ────────────────────────────────────────────────────────────────
+var POINTS = { 11: 2, 12: 3, 13: 4, 14: 11 };
+var total = function (h) { return h.reduce(function (n, c) { return n + (POINTS[c.r] || c.r); }, 0); };
+var golden = function (h) { return h.length === 2 && h[0].r === 14 && h[1].r === 14; };
+var won = function (me, ai) {
+  if (golden(me)) return true;
+  if (total(me) > 21) return false;
+  if (golden(ai)) return false;
+  return total(ai) > 21 || total(me) > total(ai);       // a tie goes to the bank
+};
+function hand() {
+  var deck = newDeck();
+  return { deck: deck, me: deck.splice(0, 2), ai: deck.splice(0, 2), done: false };
+}
+
+export function Ochko() {
+  var [g, setG] = useState(hand);
+  var [tally, setTally] = useState({ me: 0, ai: 0 });
+  var [fx, cheer] = useCheer(true);
+  var end = function (me, deck) {
+    var ai = g.ai.slice(); deck = deck.slice();
+    if (total(me) <= 21 && !golden(me)) while (total(ai) < 17) ai.push(deck.shift());
+    var w = won(me, ai);
+    setG({ deck: deck, me: me, ai: ai, done: true });
+    setTally({ me: tally.me + (w ? 1 : 0), ai: tally.ai + (w ? 0 : 1) });
+    cheer(w);
+  };
+  var more = function () {
+    var deck = g.deck.slice(), me = g.me.concat(deck.shift());
+    if (total(me) >= 21) end(me, deck); else setG({ deck: deck, me: me, ai: g.ai, done: false });
+  };
+  useEffect(function () { if (golden(g.me) && !g.done) end(g.me, g.deck); }, [g.me]);
+  return (
+    <div lang="ru" style={felt}>
+      {fx}
+      <div style={{ fontSize: 13 }}>Вы: {tally.me} · Банкир: {tally.ai}</div>
+      <div style={{ fontSize: 14 }}>Банкир{g.done ? ": " + total(g.ai) : ""}</div>
+      <div style={row}>{g.ai.map(function (c, i) { return g.done || i === 0 ? <Card key={c.id} c={c} /> : <Card key={c.id} back />; })}</div>
+      <div role="status" style={{ minHeight: 26, fontSize: 18, fontWeight: 600 }}>
+        {!g.done ? "" : golden(g.me) ? "Золотое очко!" : total(g.me) > 21 ? "Перебор!" : won(g.me, g.ai) ? "Вы выиграли!" : "Банкир выиграл."}
+      </div>
+      <div style={{ fontSize: 14 }}>У вас: <b data-total>{total(g.me)}</b></div>
+      <div style={row}>{g.me.map(function (c) { return <Card key={c.id} c={c} />; })}</div>
+      <div style={row}>
+        {g.done ? <button style={action} onClick={function () { setG(hand()); }}>Ещё раз</button> : (
+          <>
+            <button style={action} onClick={more}>Ещё</button>
+            <button style={action} onClick={function () { end(g.me, g.deck); }}>Хватит</button>
+          </>
+        )}
+      </div>
+      <details style={{ fontSize: 13, color: "rgba(0,0,0,.65)", textAlign: "left" }}>
+        <summary lang="en">How to play</summary>
+        <p lang="en">Get closer to 21 than the banker without going over. Валет is 2, дама 3, король 4, туз 11, the rest their number. «Ещё» takes a card, «Хватит» stands. The banker draws to 17 and wins ties. Two aces, золотое очко, win outright.</p>
+      </details>
+    </div>
+  );
+}

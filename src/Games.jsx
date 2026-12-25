@@ -3,6 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Crossword from "./Crossword.jsx";
 import { startTension } from "./chiptune.js";
+import { Cheer, useCheer, useTune } from "./fx.jsx";
+import { Wordle, Chain } from "./WordGames.jsx";
+import Blaster from "./Blaster.jsx";
+import { Durak, Ochko } from "./Cards.jsx";
 import Muncher from "./Muncher.jsx";
 
 var ABC = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя".split("");
@@ -66,6 +70,8 @@ function Hangman({ words }) {
   // Called from the tap itself: phones allow no sound otherwise.
   var play = function () { if (!tune.current) tune.current = startTension(); };
   useEffect(function () { return hush; }, []);
+  var [fx, cheer] = useCheer(true);
+  useEffect(function () { if (won) cheer(true); else if (lost) cheer(false); }, [won, lost]);
   useEffect(function () {
     if (over || !music) hush();
     else if (tune.current) tune.current.level(missed.length);
@@ -98,6 +104,7 @@ function Hangman({ words }) {
   ] : parts.slice(0, missed.length);
   return (
     <div style={col}>
+      {fx}
       <style>{".hm-man circle,.hm-man path{stroke-dasharray:1;animation:hm-draw .6s ease-out}.hm-man{transform-origin:80px 30px}.hm-sway{animation:hm-sway 3s ease-in-out infinite}.hm-swing{animation:hm-swing 1.4s ease-in-out infinite}.hm-free circle,.hm-free path{stroke-dasharray:none;animation:none}.hm-free{animation:hm-hop .7s ease-in-out infinite}@keyframes hm-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes hm-sway{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2deg)}}@keyframes hm-swing{0%,100%{transform:rotate(-9deg)}50%{transform:rotate(9deg)}}@keyframes hm-hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}@media(prefers-reduced-motion:reduce){.hm-man,.hm-man *{animation:none!important}}"}</style>
       <svg width="150" height="175" viewBox="0 0 130 150" fill="none" stroke="#2a1f14" strokeWidth="3" strokeLinecap="round" role="img"
         aria-label={(LIVES - missed.length) + " tries left"}>
@@ -150,8 +157,11 @@ function ScrambleRound({ word, onNext }) {
   var built = picked.map(function (i) { return tiles[i]; }).join("");
   var won = built === word.ru;
   var full = picked.length === tiles.length;
+  var [fx, cheer] = useCheer(true);
+  useEffect(function () { if (won) cheer(true); else if (shown || full) cheer(false); }, [won, shown, full]);
   return (
     <div style={col}>
+      {fx}
       <div style={{ fontSize: 14, color: "rgba(0,0,0,.65)" }}>{word.en}</div>
       <div lang="ru" style={{ fontSize: 28, minHeight: 40, letterSpacing: 2, wordBreak: "break-all" }}>{shown ? word.ru : built || "\u00a0"}</div>
       {!won && !shown && (
@@ -216,59 +226,7 @@ function playable(word, url) {
   return "https://upload.wikimedia.org/wikipedia/commons/transcoded/" + (MD5[word] || COLOUR_MD5[word])[0] + "/" + (MD5[word] || COLOUR_MD5[word]) + "/" + name + "/" + name + ".mp3";
 }
 
-var HUES = ["#d7442f", "#e8a317", "#2f7d4f", "#2b6cb0", "#8e44ad", "#e0559b"];
-// A right answer: balloons rise and confetti rains. A wrong one: a man tumbles
-// from the top of the screen to the bottom. Drawn over the page, never tappable.
-function Cheer({ won, sparkle }) {
-  var [bits] = useState(function () {
-    var out = [];
-    for (var i = 0; i < 80; i++) out.push({ x: Math.random() * 100, d: Math.random() * 0.6, t: 1.8 + Math.random() * 1.6, c: HUES[i % HUES.length], r: Math.random() * 360 });
-    return out;
-  });
-  return (
-    <div aria-hidden="true" style={{ position: "fixed", inset: 0, overflow: "hidden", pointerEvents: "none", zIndex: 1000 }}>
-      <style>{"@keyframes nb-rain{from{transform:translateY(-10vh) rotate(0)}to{transform:translateY(110vh) rotate(720deg)}}@keyframes nb-rise{from{transform:translateY(105vh)}to{transform:translateY(-35vh) translateX(20px)}}@keyframes nb-fall{from{transform:translateY(-140px) rotate(0)}to{transform:translateY(105vh) rotate(540deg)}}@keyframes nb-flail{from{transform:rotate(-25deg)}to{transform:rotate(25deg)}}.nb-limb{transform-origin:40px 48px;animation:nb-flail .18s ease-in-out infinite alternate}@media(prefers-reduced-motion:reduce){.nb-fx{display:none}}"}</style>
-      {won && sparkle ? (
-        <div className="nb-fx">
-          <style>{"@keyframes nb-spark{0%{transform:scale(0) rotate(0);opacity:0}40%{transform:scale(1.3) rotate(60deg);opacity:1}100%{transform:scale(0) rotate(140deg);opacity:0}}"}</style>
-          {bits.slice(0, 45).map(function (b, i) {
-            return <span key={i} style={{ position: "absolute", left: b.x + "%", top: (b.r / 3.6) + "%", fontSize: 18 + (i % 4) * 9, color: i % 3 ? "#e8a317" : b.c,
-              transform: "scale(0)", animation: "nb-spark " + (0.7 + b.d) + "s ease-in-out " + b.d + "s 2 forwards" }}>✦</span>;
-          })}
-        </div>
-      ) : won ? (
-        <div className="nb-fx">
-          {bits.map(function (b, i) {
-            return <span key={i} style={{ position: "absolute", top: 0, left: b.x + "%", width: 8, height: 13, background: b.c, transform: "translateY(-10vh)",
-              animation: "nb-rain " + b.t + "s linear " + b.d + "s forwards", rotate: b.r + "deg" }} />;
-          })}
-          {bits.slice(0, 9).map(function (b, i) {
-            return (
-              <svg key={"b" + i} width="54" height="110" viewBox="0 0 54 110" style={{ position: "absolute", top: 0, left: (4 + i * 10.5) + "%", transform: "translateY(105vh)",
-                animation: "nb-rise " + (2.4 + b.d * 1.5) + "s ease-in " + b.d + "s forwards" }}>
-                <ellipse cx="27" cy="32" rx="23" ry="29" fill={b.c} />
-                <path d="M27 61l-5 7h10z" fill={b.c} />
-                <path d="M27 68q-10 14 0 22t0 18" fill="none" stroke="#666" strokeWidth="1.5" />
-              </svg>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="nb-fx" style={{ position: "absolute", top: 0, left: "calc(50% - 40px)", transform: "translateY(-140px)", animation: "nb-fall 1.6s cubic-bezier(.5,0,1,1) forwards" }}>
-          <svg width="80" height="120" viewBox="0 0 80 120" fill="none" stroke="#2a1f14" strokeWidth="4" strokeLinecap="round">
-            <circle cx="40" cy="22" r="15" fill="#fff" />
-            <path d="M33 18l4 4M37 18l-4 4M43 18l4 4M47 18l-4 4M36 31q4 -4 8 0" strokeWidth="2" />
-            <path d="M40 37V76" />
-            <path className="nb-limb" d="M40 48L12 26M40 48L68 26" />
-            <path d="M40 76L22 110M40 76L60 108" />
-          </svg>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Numbers({ recordings }) {
+function Numbers({ recordings, duck }) {
   var [max, setMax] = useState(20);
   var [clips, setClips] = useState(null);      // word -> url, or null
   var [n, setN] = useState(null);
@@ -305,11 +263,13 @@ function Numbers({ recordings }) {
     var a = player.current, mine = ++run.current;
     var list = numberWords(value), i = 0;
     setFailed(false);
+    duck(true);
     var next = function () {
-      if (mine !== run.current || i >= list.length) return;
+      if (mine !== run.current) return;
+      if (i >= list.length) { duck(false); return; }
       var word = list[i++];
       a.onended = next;
-      a.onerror = function () { if (mine === run.current) setFailed(true); };
+      a.onerror = function () { if (mine === run.current) { duck(false); setFailed(true); } };
       a.src = playable(word, clips[word]);
       var p = a.play();
       if (p && p.catch) p.catch(function (e) { if (mine === run.current && e.name !== "AbortError") setFailed(true); });
@@ -370,7 +330,7 @@ var COLOURS = [
   { ru: "фиолетовый", hex: "#7d2fb5" },
 ];
 
-function Colours({ recordings }) {
+function Colours({ recordings, duck }) {
   var [deck, next, round] = useDeck(COLOURS);
   var [picked, setPicked] = useState(null);
   var [streak, setStreak] = useState(0);
@@ -384,8 +344,11 @@ function Colours({ recordings }) {
   var say = function () {
     var url = clips[deck.ru];
     if (!url) return;
-    var p = new Audio(playable(deck.ru, url)).play();
-    if (p && p.catch) p.catch(function () {});
+    var a = new Audio(playable(deck.ru, url));
+    var back = function () { duck(false); };
+    duck(true); a.onended = back; a.onerror = back;
+    var p = a.play();
+    if (p && p.catch) p.catch(back);
   };
   var choose = function (ru) {
     if (picked) return;
@@ -415,20 +378,23 @@ function Colours({ recordings }) {
   );
 }
 
-export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", cross: "Crossword", colours: "Colors", munch: "Числоед" };
+export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", cross: "Crossword", colours: "Colors", munch: "Числоед", wordle: "Пять букв", chain: "Word chains", blaster: "Star blaster", durak: "Дурак", ochko: "Очко" };
 
 // How common a word must be to turn up in a word game, chosen game by game.
 var TOPS = [500, 1000, 2000, 3000, 4000, 5000];
 var GOD = 0;    // every saved word, common or not
 // Fewer saved words than this and the common-word list makes up the difference.
-var ENOUGH = { hang: 20, scramble: 20, cross: 40 };
+var ENOUGH = { hang: 20, scramble: 20, cross: 40, wordle: 20 };
 var savedTop = function (game) {
   try { var n = Number(localStorage.getItem("gv_top_" + game)); if (localStorage.getItem("gv_top_" + game) !== null && (n === GOD || TOPS.indexOf(n) !== -1)) return n; } catch (e) {}
   return 2000;
 };
 
 export default function Games({ game, vocab, within, recordings, onBack }) {
-  var usesWords = game === "hang" || game === "cross" || game === "scramble";
+  var usesWords = ["hang", "cross", "scramble", "wordle", "chain"].indexOf(game) !== -1;
+  // Hangman, Числоед and the blaster bring their own music.
+  var ownMusic = game === "hang" || game === "munch" || game === "blaster";
+  var tune = useTune(0);
   var [top, setTop] = useState(function () { return savedTop(game); });
   // [rank, word, meaning] for the commonest words, fetched once per visit.
   var [common, setCommon] = useState(null);
@@ -442,18 +408,19 @@ export default function Games({ game, vocab, within, recordings, onBack }) {
   var picked = useMemo(function () {
     if (!usesWords || !ready) return { words: [], own: 0 };
     var mine = top === GOD ? vocab || [] : (vocab || []).filter(function (v) { return within(v, top); });
-    var words = gameWords(mine), own = words.length, seen = {};
+    var fits = function (w) { return game !== "wordle" || w.ru.length === 5; };
+    var words = gameWords(mine).filter(fits), own = words.length, seen = {};
     words.forEach(function (w) { seen[w.ru] = true; });
     if (own < ENOUGH[game]) {
       var spare = common.filter(function (e) { return e[0] <= (top || 5000) && !seen[e[1]]; })
-        .map(function (e) { return { ru: e[1], en: e[2], def: "" }; });
+        .map(function (e) { return { ru: e[1], en: e[2], def: "" }; }).filter(fits);
       words = words.concat(shuffle(spare).slice(0, ENOUGH[game] - own));
     }
     return { words: words, own: own };
   }, [vocab, top, ready, game]);
   var words = picked.words;
   return (
-    <>
+    <div onClickCapture={ownMusic ? undefined : function () { tune.start(); }}>
       <div className="phdr">
         <span className="pti">{GAME_NAMES[game]}</span>
         <button className="ab" onClick={onBack}>← Back</button>
@@ -469,18 +436,24 @@ export default function Games({ game, vocab, within, recordings, onBack }) {
             {TOPS.map(function (n) { return <option key={n} value={n}>Top {n.toLocaleString("en-US")}</option>; })}
             <option value={GOD}>God mode: all my words</option>
           </select>
-          {ready && <span style={{ fontSize: 12, color: "rgba(0,0,0,.55)" }}>
+          {ready && game !== "chain" && <span style={{ fontSize: 12, color: "rgba(0,0,0,.55)" }}>
             {picked.own} of yours{words.length > picked.own ? " + " + (words.length - picked.own) + " common words" : ""}</span>}
         </label>
       )}
-      {game === "numbers" ? <Numbers recordings={recordings} />
-        : game === "colours" ? <Colours recordings={recordings} />
+      {game === "numbers" ? <Numbers recordings={recordings} duck={tune.duck} />
+        : game === "colours" ? <Colours recordings={recordings} duck={tune.duck} />
         : game === "munch" ? <Muncher />
+        : game === "blaster" ? <Blaster />
+        : game === "durak" ? <Durak />
+        : game === "ochko" ? <Ochko />
         : !ready ? <div style={col}>Loading the word list…</div>
         : !words.length ? <div style={col}>The word list didn't load. Check your connection and open the game again.</div>
         : game === "cross" ? <Crossword key={top} words={words} />
         : game === "hang" ? <Hangman key={top} words={words} />
+        : game === "wordle" ? <Wordle key={top} words={words} />
+        : game === "chain" ? <Chain key={top} common={common} top={top} />
         : <Scramble key={top} words={words} />}
-    </>
+      {!ownMusic && tune.button}
+    </div>
   );
 }

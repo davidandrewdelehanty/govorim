@@ -2,13 +2,14 @@
 // Everything on the board is in Russian, numbers included.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { startTune } from "./chiptune.js";
+import { useCheer } from "./fx.jsx";
 
 var COLS = 4, ROWS = 5, SIZE = COLS * ROWS;
 var UNITS = ["ноль", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять",
   "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать", "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать"];
 var TENS = ["", "", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят", "семьдесят", "восемьдесят", "девяносто", "сто"];
 
-function words(n) {
+export function words(n) {
   if (n < 20) return UNITS[n];
   return TENS[Math.floor(n / 10)] + (n % 10 ? " " + UNITS[n % 10] : "");
 }
@@ -114,6 +115,14 @@ export default function Muncher() {
     if (!on && stop.current) { stop.current.stop(); stop.current = null; }
   };
   useEffect(function () { return function () { tune(false); }; }, []);
+  // Sparkles for a number eaten; a falling man for a life lost.
+  var [fx, cheer] = useCheer(false);
+  var before = useRef({ score: 0, lives: 3 });
+  useEffect(function () {
+    if (g.lives < before.current.lives) cheer(false);
+    else if (g.score > before.current.score) cheer(true);
+    before.current = { score: g.score, lives: g.lives };
+  }, [g.score, g.lives]);
   useEffect(function () {
     if (over || g.done) tune(false);
     else if (stop.current) stop.current.level(heat);
@@ -155,6 +164,7 @@ export default function Muncher() {
     border: "1px solid #2a1f14", background: "#2a1f14", color: "#fff" };
   return (
     <div lang="ru" onClick={function () { tune(music && !over && !g.done); }} style={{ maxWidth: 420, margin: "0 auto", padding: "14px 10px", textAlign: "center" }}>
+      {fx}
       <div style={{ fontSize: 13, color: "rgba(0,0,0,.6)", display: "flex", justifyContent: "space-between" }}>
         <span>Уровень: {g.level}</span><span>Очки: {g.score}</span><span aria-label={"Жизни: " + Math.max(g.lives, 0)}>{"❤".repeat(Math.max(g.lives, 0)) || "—"}</span>
       </div>

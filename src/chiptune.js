@@ -8,15 +8,16 @@ var STEP = 0.15;
 // level(n), n from 0 (calm) to 6: faster, higher, then a ticking and a siren.
 export function startTune() {
   var AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return { level: function () {}, stop: function () {} };
-  var ctx = new AC(), i = 0, heat = 0, next = ctx.currentTime + 0.05;
+  if (!AC) return { level: function () {}, mute: function () {}, stop: function () {} };
+  var ctx = new AC(), master = ctx.createGain(), i = 0, heat = 0, next = ctx.currentTime + 0.05;
   if (ctx.state === "suspended") ctx.resume();
+  master.connect(ctx.destination);
   var note = function (freq, when, len, type, vol) {
     var o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.value = freq;
     g.gain.setValueAtTime(vol, when);
     g.gain.exponentialRampToValueAtTime(0.001, when + len);
-    o.connect(g); g.connect(ctx.destination);
+    o.connect(g); g.connect(master);
     o.start(when); o.stop(when + len);
   };
   var timer = setInterval(function () {
@@ -32,6 +33,7 @@ export function startTune() {
   }, 50);
   return {
     level: function (n) { heat = Math.max(0, Math.min(6, n)); },
+    mute: function (quiet) { master.gain.value = quiet ? 0 : 1; },
     stop: function () { clearInterval(timer); try { ctx.close(); } catch (e) {} }
   };
 }
