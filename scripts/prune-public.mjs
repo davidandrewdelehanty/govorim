@@ -119,6 +119,8 @@ for (const e of publicEntries) {
   // make sense for books whose text ships, so they follow the book.
   if (e.filename) {
     keepDirs.add("audio-sync/" + path.posix.basename(e.filename).replace(/\.[^.]+$/, ""));
+    // Footnotes (tools/onegin_notes.py) quote the book, so they follow it too.
+    keepDirs.add("notes/" + path.posix.basename(e.filename).replace(/\.[^.]+$/, ""));
   }
   // The Maps tab's place file: coordinates and search patterns, no text of
   // the book itself.
