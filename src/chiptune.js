@@ -130,7 +130,6 @@ var BIRCH_PART = [BIRCH, BIRCH_BARS], PEDLAR_PART = [PEDLARS, PEDLAR_BARS];
 // beats: in a bar (3 is a waltz), each: seconds a beat, roll: arpeggio or strum
 var BARDS = {
   durak:    folk(BIRCH_PART, PEDLAR_PART),
-  ochko:    folk(PEDLAR_PART, BIRCH_PART),
   cross:    { bars: [Am, F_, C, E], beats: 4, each: 0.55, roll: true, tune: [null, null, 7, null, 3, null, null, null, 5, null, 2, null, null, null, null, null] },
   scramble: { bars: [C, G, Am, Am, F_, C, G, G], beats: 3, each: 0.42, tune: [3, null, 7, 5, null, 2, 0, null, 3, 2, null, null] },
   wordle:   { bars: [Am, Dm, G, C, F_, Dm, E7, Am], beats: 4, each: 0.48, roll: true, tune: [0, null, null, null, -4, null, null, null, -2, null, null, null, 3, null, null, null] },
@@ -155,9 +154,64 @@ function string(ctx, freq) {
   return strings[key];
 }
 
+// The casino's lounge band for «Очко», written for this app: a walking bass,
+// brushed cymbal with a swing, piano chords off the beat and a few notes on
+// the vibraphone. Notes in semitones from A4.
+var WALK = [-31,-28,-24,-23, -26,-22,-19,-20, -21,-17,-14,-15, -24,-20,-17,-32,
+  -31,-28,-24,-25, -26,-24,-22,-20, -21,-19,-17,-16, -26,-22,-19,-18];
+var COMP = [[-4,0,3], [-4,0,-7], [-5,-2,2], [-8,-2,1], [-4,0,3], [-4,0,-7], [-5,-2,2], [-7,-4,1]];
+var VIBES = [null,null,8,7,3,null,null,null, null,10,7,null,5,null,null,null, null,null,3,7,10,null,14,null, 12,null,8,null,null,null,null,null];
+function startLounge(ctx) {
+  var master = ctx.createGain(), beat = 0, next = ctx.currentTime + 0.05, gap = 0.46;
+  master.connect(ctx.destination);
+  var noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.25), ctx.sampleRate), d = noise.getChannelData(0);
+  for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  var fade = function (source, when, len, vol, to) {
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, when);
+    g.gain.exponentialRampToValueAtTime(vol, when + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, when + len);
+    source.connect(g); g.connect(to || master);
+    source.start(when); source.stop(when + len);
+  };
+  var tone = function (semi, when, len, type, vol) {
+    var o = ctx.createOscillator();
+    o.type = type; o.frequency.value = F(semi);
+    fade(o, when, len, vol);
+  };
+  var high = ctx.createBiquadFilter();
+  high.type = "highpass"; high.frequency.value = 7000; high.connect(master);
+  var cymbal = function (when, len, vol) {
+    var s = ctx.createBufferSource();
+    s.buffer = noise; fade(s, when, len, vol, high);
+  };
+  var timer = setInterval(function () {
+    if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
+    while (next < ctx.currentTime + 0.25) {
+      var late = next + gap * 0.66;                    // the swung off-beat
+      tone(WALK[beat % WALK.length] + 12, next, gap * 0.95, "triangle", 0.16);
+      cymbal(next, 0.18, 0.05);
+      if (beat % 2 === 1) cymbal(late, 0.1, 0.035);
+      var chord = COMP[Math.floor(beat / 4) % COMP.length];
+      if (beat % 4 === 1 || beat % 8 === 2) chord.forEach(function (n) { tone(n, late, gap * 0.7, "triangle", 0.035); });
+      [0, 1].forEach(function (half) {                 // two vibraphone notes a beat
+        var n = VIBES[(beat * 2 + half) % VIBES.length];
+        if (n !== null && Math.floor(beat / 16) % 2 === 1) tone(n, half ? late : next, gap * 2, "sine", 0.06);
+      });
+      next += gap; beat++;
+    }
+  }, 60);
+  return {
+    level: function () {},
+    mute: function (quiet) { master.gain.value = quiet ? 0 : 1; },
+    stop: function () { clearInterval(timer); try { master.disconnect(); } catch (e) {} }
+  };
+}
+
 export function startBard(name) {
   var ctx = getCtx();
   if (!ctx) return { level: function () {}, mute: function () {}, stop: function () {} };
+  if (name === "ochko") return startLounge(ctx);
   var song = BARDS[name] || BARDS.durak;
   var master = ctx.createGain(), soft = ctx.createBiquadFilter(), beat = 0, next = ctx.currentTime + 0.05;
   soft.type = "lowpass"; soft.frequency.value = 2600;

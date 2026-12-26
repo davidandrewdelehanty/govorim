@@ -25,6 +25,8 @@ var room = { width: "100%", borderRadius: 14, overflow: "hidden", boxShadow: "0 
 var cloth = { display: "flex", flexDirection: "column", alignItems: "center", gap: 7, padding: "0 3px 4px" };
 var tight = { display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 3 };
 
+var bidding = Object.assign({}, action, { padding: "10px 16px" });
+
 function Card({ c, back, small, onClick, dim }) {
   var style = { width: small ? 32 : 46, height: small ? 44 : 66, borderRadius: 7, border: "1px solid #555", display: "inline-flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 0,
     fontFamily: "'Literata',serif", cursor: onClick ? "pointer" : "default", opacity: dim ? .5 : 1, boxShadow: "0 2px 4px rgba(0,0,0,.35)",
@@ -208,27 +210,64 @@ function LossLine({ line, by, onDone }) {
   );
 }
 
+// Play money only. You start with a stack, bet before the deal, and can ask
+// for a new stack when it's gone.
+var STAKE = 1000, CHIPS = [{ v: 10, c: "#c62828" }, { v: 50, c: "#1f35c4" }, { v: 100, c: "#14121a" }, { v: 500, c: "#6b2a8f" }];
+var BANK_KEY = "gv_ochko_bank_v1";
+function savedBank() {
+  try { var n = parseInt(localStorage.getItem(BANK_KEY), 10); if (n >= 0) return n; } catch (e) {}
+  return STAKE;
+}
+var rubles = function (n) { return n.toLocaleString("ru-RU") + " ₽"; };
+// The round face is a span: the site squares off every button's own corners.
+function Chip({ chip, onClick, off }) {
+  return (
+    <button onClick={onClick} disabled={off} aria-label={"Поставить " + chip.v} style={{ background: "none", border: "none", padding: 0, cursor: off ? "default" : "pointer", opacity: off ? .35 : 1 }}>
+      <span style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 46, height: 46, borderRadius: "50%", border: "5px dashed #fff", background: chip.c, color: "#fff", fontWeight: 700, fontSize: 14, boxShadow: "0 3px 6px rgba(0,0,0,.4)" }}>{chip.v}</span>
+    </button>
+  );
+}
+
 export function Ochko() {
-  var [g, setG] = useState(hand);
+  var [g, setG] = useState(null);                 // the hand being played; null while betting
+  var [bank, setBank] = useState(savedBank);
+  var [bet, setBet] = useState(0);
   var [tally, setTally] = useState({ me: 0, ai: 0 });
   var [fx, cheer] = useCheer(true);
   var [lost, setLost] = useState(0);
   var [seen, setSeen] = useState(0);
-  var end = function (me, deck) {
+  useEffect(function () { try { localStorage.setItem(BANK_KEY, String(bank)); } catch (e) {} }, [bank]);
+  // Банкир draws to 17; then the stake is paid out: even money, or three to
+  // two on top of it for золотое очко.
+  var end = function (me, deck, stake) {
     var ai = g.ai.slice(); deck = deck.slice();
     if (total(me) <= 21 && !golden(me)) while (total(ai) < 17) ai.push(deck.shift());
-    var w = won(me, ai);
-    setG({ deck: deck, me: me, ai: ai, done: true });
+    var w = won(me, ai), pay = w ? Math.round(stake * (golden(me) ? 2.5 : 2)) : 0;
+    setG({ deck: deck, me: me, ai: ai, stake: stake, pay: pay, done: true });
+    setBank(function (b) { return b + pay; });
     setTally({ me: tally.me + (w ? 1 : 0), ai: tally.ai + (w ? 0 : 1) });
     cheer(w);
     if (w) win("ochko");
     if (!w) setLost(function (n) { return n + 1; });
   };
+  var deal = function () {
+    if (!bet || bet > bank) return;
+    setBank(bank - bet);
+    setG(Object.assign(hand(), { stake: bet }));
+  };
   var more = function () {
     var deck = g.deck.slice(), me = g.me.concat(deck.shift());
-    if (total(me) >= 21) end(me, deck); else setG({ deck: deck, me: me, ai: g.ai, done: false });
+    if (total(me) >= 21) end(me, deck, g.stake); else setG({ deck: deck, me: me, ai: g.ai, stake: g.stake, done: false });
   };
-  useEffect(function () { if (golden(g.me) && !g.done) end(g.me, g.deck); }, [g.me]);
+  // Double the stake, take exactly one more card.
+  var double = function () {
+    var deck = g.deck.slice(), me = g.me.concat(deck.shift());
+    setBank(function (b) { return b - g.stake; });
+    end(me, deck, g.stake * 2);
+  };
+  var again = function () { setBet(Math.min(bet, bank)); setG(null); };
+  useEffect(function () { if (g && golden(g.me) && !g.done) end(g.me, g.deck, g.stake); }, [g && g.me]);
+  var broke = bank < CHIPS[0].v && (!g || g.done);
   return (
     <div lang="ru" style={felt}>
       {fx}
@@ -236,29 +275,52 @@ export function Ochko() {
       <div style={room}>
       <Scene name="casino" />
       <div style={Object.assign({}, cloth, { background: "#1d6b42", color: "#fff" })}>
+      <div style={{ fontSize: 16 }}>Деньги: <b data-bank>{rubles(g ? bank : bank - bet)}</b> · Ставка: <b style={{ color: "#ffd75e" }}>{rubles(g ? g.stake : bet)}</b></div>
       <div style={{ fontSize: 13 }}>Вы: {tally.me} · Банкир: {tally.ai}</div>
-      <div style={{ fontSize: 14 }}>Банкир{g.done ? ": " + total(g.ai) : ""}</div>
-      <div style={row}>{g.ai.map(function (c, i) { return g.done || i === 0 ? <Card key={c.id} c={c} /> : <Card key={c.id} back />; })}</div>
-      <div role="status" style={{ minHeight: 26, fontSize: 18, fontWeight: 600 }}>
-        {!g.done ? "" : golden(g.me) ? "Золотое очко!" : total(g.me) > 21 ? "Перебор!" : won(g.me, g.ai) ? "Вы выиграли!" : "Банкир выиграл."}
-      </div>
-      <div style={{ fontSize: 14 }}>У вас: <b data-total>{total(g.me)}</b></div>
-      <div style={row}>{g.me.map(function (c) { return <Card key={c.id} c={c} />; })}</div>
-      <div style={row}>
-        {g.done ? <button style={action} onClick={function () { setG(hand()); }}>Ещё раз</button> : (
-          <>
-            <button style={action} onClick={more}>Ещё</button>
-            <button style={action} onClick={function () { end(g.me, g.deck); }}>Хватит</button>
-          </>
-        )}
-      </div>
+      {!g && !broke && (
+        <>
+          <div style={{ fontSize: 18, fontWeight: 600, marginTop: 8 }}>Делайте ваши ставки!</div>
+          <div style={row}>{CHIPS.map(function (c) { return <Chip key={c.v} chip={c} off={bet + c.v > bank} onClick={function () { setBet(bet + c.v); }} />; })}</div>
+          <div style={row}>
+            <button style={bidding} disabled={!bet} onClick={function () { setBet(0); }}>Сброс</button>
+            <button style={bidding} onClick={function () { setBet(bank); }}>Ва-банк</button>
+            <button style={Object.assign({}, bidding, bet ? { background: "#c9a13b", color: "#14100a" } : { opacity: .45 })} disabled={!bet} onClick={deal}>Сдать</button>
+          </div>
+        </>
+      )}
+      {g && (
+        <>
+          <div style={{ fontSize: 14 }}>Банкир{g.done ? ": " + total(g.ai) : ""}</div>
+          <div style={row}>{g.ai.map(function (c, i) { return g.done || i === 0 ? <Card key={c.id} c={c} /> : <Card key={c.id} back />; })}</div>
+          <div role="status" style={{ minHeight: 26, fontSize: 18, fontWeight: 600 }}>
+            {!g.done ? "" : (golden(g.me) ? "Золотое очко!" : total(g.me) > 21 ? "Перебор!" : g.pay ? "Вы выиграли!" : "Банкир выиграл.") + (g.pay ? " +" + rubles(g.pay - g.stake) : " −" + rubles(g.stake))}
+          </div>
+          <div style={{ fontSize: 14 }}>У вас: <b data-total>{total(g.me)}</b></div>
+          <div style={row}>{g.me.map(function (c) { return <Card key={c.id} c={c} />; })}</div>
+          <div style={row}>
+            {g.done ? (broke ? null : <button style={action} onClick={again}>Новая ставка</button>) : (
+              <>
+                <button style={action} onClick={more}>Ещё</button>
+                <button style={action} onClick={function () { end(g.me, g.deck, g.stake); }}>Хватит</button>
+                {g.me.length === 2 && bank >= g.stake && <button style={action} onClick={double}>Удвоить</button>}
+              </>
+            )}
+          </div>
+        </>
+      )}
+      {broke && (
+        <div style={row}>
+          <button style={action} onClick={function () { setBank(STAKE); setBet(0); setG(null); }}>Взять ещё {rubles(STAKE)}</button>
+        </div>
+      )}
       </div>
       <Scene name="casinoNear" />
       </div>
       <details style={{ fontSize: 13, color: "rgba(0,0,0,.65)", textAlign: "left" }}>
         <summary lang="en">How to play</summary>
         <p lang="en"><b>The letters on the cards:</b> <span lang="ru">В (валет)</span> = Jack · <span lang="ru">Д (дама)</span> = Queen · <span lang="ru">К (король)</span> = King · <span lang="ru">Т (туз)</span> = Ace</p>
-        <p lang="en">Get closer to 21 than the banker without going over. In очко the Jack (В) counts 2, Queen (Д) 3, King (К) 4, Ace (Т) 11, and the rest their number. «Ещё» takes a card, «Хватит» stands. The banker draws to 17 and wins ties. Two aces, золотое очко, win outright.</p>
+        <p lang="en">Get closer to 21 than the banker without going over. In очко the Jack (В) counts 2, Queen (Д) 3, King (К) 4, Ace (Т) 11, and the rest their number. The banker draws to 17 and wins ties. Two aces, золотое очко, win outright.</p>
+        <p lang="en"><b>Betting</b> (play money only): tap chips to build your bet, then <span lang="ru">«Сдать»</span> (deal). <span lang="ru">«Сброс»</span> clears the bet, <span lang="ru">«Ва-банк»</span> bets everything. <span lang="ru">«Ещё»</span> takes a card, <span lang="ru">«Хватит»</span> stands, and <span lang="ru">«Удвоить»</span> doubles your bet for exactly one more card. A win pays 1 to 1; золотое очко pays 3 to 2.</p>
       </details>
     </div>
   );
