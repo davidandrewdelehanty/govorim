@@ -1,5 +1,6 @@
 // A crossword built from the reader's saved words: the English is the clue,
 // the Russian is the answer.
+import RuKeys from "./RuKeys.jsx";
 import { win } from "./scores.js";
 import { useEffect, useState } from "react";
 import { useCheer } from "./fx.jsx";
@@ -187,17 +188,14 @@ export default function Crossword({ words }) {
     );
   };
   return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, maxWidth: 560, margin: "0 auto", padding: "14px 8px" }}>
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, width: "100%", boxSizing: "border-box", maxWidth: 560, margin: "0 auto", padding: "14px 4px" }}>
       {fx}
       <div lang="ru" style={{ display: "grid", gridTemplateColumns: "repeat(" + p.w + ", " + size + ")" }}>{cells}</div>
       <div role="status" style={{ fontSize: 14, textAlign: "center", minHeight: 36 }}>
         {solved ? "Solved! Молодец!" : cur.num + (cur.down ? " down: " : " across: ") + cur.en + " (" + cur.ru.length + ")"}
       </div>
       {!solved && (
-        <div lang="ru" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 4 }}>
-          {ABC.map(function (ch) { return <button key={ch} style={btn} onClick={function () { type(ch); }}>{ch}</button>; })}
-          <button style={wide} aria-label="Delete" onClick={erase}>⌫</button>
-        </div>
+        <RuKeys onKey={type} onErase={erase} />
       )}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
         <button style={wide} onClick={function () {

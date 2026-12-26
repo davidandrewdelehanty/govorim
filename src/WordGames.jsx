@@ -2,26 +2,16 @@
 import { win, best } from "./scores.js";
 import { useEffect, useState } from "react";
 import { useCheer } from "./fx.jsx";
+import RuKeys from "./RuKeys.jsx";
 
 var ABC = "абвгдежзийклмнопрстуфхцчшщъыьэюя".split("");
 var fold = function (w) { return String(w).toLowerCase().replace(/ё/g, "е"); };
 var btn = { fontFamily: "'Literata',serif", fontSize: 16, minWidth: 32, height: 40, borderRadius: 6, border: "1px solid rgba(200,162,118,.6)", background: "rgba(200,162,118,.08)", color: "#000", cursor: "pointer" };
 var wide = Object.assign({}, btn, { padding: "0 16px", fontSize: 14 });
-var col = { display: "flex", flexDirection: "column", alignItems: "center", gap: 12, maxWidth: 460, margin: "0 auto", padding: "14px 10px", textAlign: "center" };
+var col = { width: "100%", boxSizing: "border-box", display: "flex", flexDirection: "column", alignItems: "center", gap: 12, maxWidth: 460, margin: "0 auto", padding: "14px 10px", textAlign: "center" };
 var COLOUR = { hit: "#4f9a57", near: "#d8a92b", miss: "#8b857c" };
 var pick = function (list) { return list[Math.floor(Math.random() * list.length)]; };
 
-function Keys({ onKey, marks, children }) {
-  return (
-    <div lang="ru" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 4 }}>
-      {ABC.map(function (ch) {
-        var m = marks && marks[ch];
-        return <button key={ch} style={Object.assign({}, btn, m ? { background: COLOUR[m], color: "#fff", borderColor: COLOUR[m] } : null)} onClick={function () { onKey(ch); }}>{ch}</button>;
-      })}
-      {children}
-    </div>
-  );
-}
 function usePhysicalKeys(onKey, onErase, onEnter) {
   useEffect(function () {
     var f = function (e) {
@@ -99,10 +89,8 @@ export function Wordle({ words }) {
         ? <button style={wide} onClick={function () { setWord(pick(words)); setRows([]); setTyped(""); setHint(false); }}>Next word</button>
         : (
           <>
-            <Keys onKey={type} marks={marks}>
-              <button style={wide} aria-label="Delete" onClick={erase}>⌫</button>
-              <button style={wide} disabled={typed.length < 5} onClick={enter}>Enter</button>
-            </Keys>
+            <RuKeys onKey={type} onErase={erase} onEnter={enter} enterOff={typed.length < 5}
+              look={function (ch) { var m = marks[ch]; return m ? { style: { background: COLOUR[m], color: "#fff" } } : null; }} />
             {!hint && <button style={wide} onClick={function () { setHint(true); }}>Show the meaning</button>}
           </>
         )}
@@ -178,10 +166,7 @@ export function Chain({ common, top }) {
       {over ? <button style={wide} onClick={begin}>New game</button> : (
         <>
           <div lang="ru" style={{ fontSize: 26, minHeight: 36, borderBottom: "2px solid #2a1f14", minWidth: 180 }}>{typed || <span style={{ opacity: .35 }}>{need}…</span>}</div>
-          <Keys onKey={type}>
-            <button style={wide} aria-label="Delete" onClick={erase}>⌫</button>
-            <button style={wide} disabled={!typed} onClick={enter}>Enter</button>
-          </Keys>
+          <RuKeys onKey={type} onErase={erase} onEnter={enter} enterOff={!typed} />
           <button style={wide} onClick={function () { setOver(true); fail("Game over. Your words: " + mine + "."); }}>Give up</button>
         </>
       )}

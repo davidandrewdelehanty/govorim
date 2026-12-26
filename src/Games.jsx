@@ -1,5 +1,6 @@
 // Word and number games for the Exercises page. No outside word lists: the word
 // games draw on the reader's own saved words, and the numbers are made on the spot.
+import RuKeys from "./RuKeys.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Crossword from "./Crossword.jsx";
 import Trail from "./Trail.jsx";
@@ -60,7 +61,7 @@ var btn = {
   color: "#000", cursor: "pointer", fontFamily: "'Literata',serif", fontSize: 18, padding: "10px 0", minWidth: 36,
 };
 var wide = Object.assign({}, btn, { fontSize: 14, padding: "10px 18px" });
-var col = { display: "flex", flexDirection: "column", alignItems: "center", gap: 16, maxWidth: 560, margin: "0 auto", padding: "20px 12px", textAlign: "center" };
+var col = { width: "100%", boxSizing: "border-box", display: "flex", flexDirection: "column", alignItems: "center", gap: 16, maxWidth: 560, margin: "0 auto", padding: "20px 12px", textAlign: "center" };
 var row = { display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 6 };
 
 // Walks the word list in a random order, reshuffling when it runs out.
@@ -148,13 +149,9 @@ function Hangman({ words }) {
           <button style={wide} onClick={function () { setTried([]); next(); }}>Next word</button>
         </>
       ) : (
-        <div style={row} lang="ru">
-          {ABC.map(function (ch) {
-            var used = tried.indexOf(ch) !== -1;
-            return <button key={ch} style={Object.assign({}, btn, used ? { opacity: .25, cursor: "default" } : null)} disabled={used}
-              onClick={function () { guess(ch); }}>{ch}</button>;
-          })}
-        </div>
+        <RuKeys yo onKey={guess} look={function (ch) {
+          return tried.indexOf(ch) === -1 ? null : { disabled: true, style: { opacity: .3, cursor: "default" } };
+        }} />
       )}
       <button style={wide} aria-pressed={music}
         onClick={function () {
