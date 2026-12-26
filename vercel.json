@@ -27,6 +27,10 @@
   },
   "rewrites": [
     {
+      "source": "/books/:path*",
+      "destination": "/api/media?path=:path*"
+    },
+    {
       "source": "/api/forum/:action*",
       "destination": "/api/user-data?forum=:action*"
     },

@@ -55,8 +55,8 @@ export default function handler(req, res) {
   // Samovar is not. Its gate offers "continue without an account", and
   // everything it lists is public-domain and explicitly opted in with
   // "public": true — restricted entries do not exist on this deployment at
-  // all (see the loop below). A signed-out visitor therefore gets exactly the
-  // same list a signed-in one does; the account only buys vocabulary sync.
+  // all except for the admin (see the loop below). Everyone else gets the same
+  // list signed in or out; the account only buys vocabulary sync.
   if (!user && !publicSiteEarly) {
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(401).json({ error: "An account is required to browse the library." });
@@ -78,9 +78,9 @@ export default function handler(req, res) {
     // (A Russian book's English column is part of that book, not an entry.)
     if (entry && (entry.lang === "en" || entry.category === "Song Lyrics")) continue;
     if (entry && entry.restricted) {
-      // Restricted books are admin-only on the private site and simply do not
-      // exist on the public one.
-      if (isAdmin && !publicSite) books.push(gateEntry(entry));
+      // Restricted books are listed for the admin's own account, on either
+      // site, and do not exist for anyone else.
+      if (isAdmin) books.push(gateEntry(entry));
       continue;
     }
     if (publicSite && !(entry && entry.public === true)) continue;

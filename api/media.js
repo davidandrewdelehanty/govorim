@@ -67,7 +67,12 @@ export default async function handler(req, res) {
   const user = requireAdminUser(req, res);
   if (!user) return;
 
-  const rawPath = Array.isArray(req.query.path) ? req.query.path[0] : req.query.path;
+  // vercel.json also sends any /books/... file that is not published here, so
+  // a gated book's English, timings and exercises keep their ordinary paths.
+  let rawPath = Array.isArray(req.query.path) ? req.query.path.join("/") : req.query.path;
+  if (rawPath && /%[0-9a-f]{2}/i.test(rawPath)) {
+    try { rawPath = decodeURIComponent(rawPath); } catch (e) { /* left as sent */ }
+  }
   const rawAudio = Array.isArray(req.query.audio) ? req.query.audio[0] : req.query.audio;
 
   if (rawAudio) {
