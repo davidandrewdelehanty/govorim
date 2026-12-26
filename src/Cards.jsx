@@ -102,9 +102,16 @@ function computer(g) {
   return defend(g, best);
 }
 
+// The words that fill the screen when you lose at дурак. Type your line between
+// the quotes; while it is empty nothing extra is shown. The second is its author.
+var DURAK_LINE = "";
+var DURAK_BY = "";
+
 export function Durak() {
   var [g, setG] = useState(deal);
   var [fx, cheer] = useCheer(true);
+  var [line, setLine] = useState(false);
+  useEffect(function () { setLine(g.over === "lose" && !!DURAK_LINE); }, [g.over]);
   useEffect(function () {
     var next = computer(g);
     if (!next) return;
@@ -120,6 +127,7 @@ export function Durak() {
   return (
     <div lang="ru" style={felt}>
       {fx}
+      {line && <LossLine line={DURAK_LINE} by={DURAK_BY} onDone={function () { setLine(false); }} />}
       <div style={{ fontSize: 13 }}>Компьютер: {g.ai.length} · Колода: {g.deck.length} · Козырь: <b style={{ color: t === "♥" || t === "♦" ? "#c62828" : "#111" }}>{suitName(t)} {t}</b></div>
       <div style={row}>{g.ai.map(function (c) { return <Card key={c.id} back />; })}</div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, minHeight: 130, width: "100%", background: "#2f6b45", borderRadius: 14, padding: 10 }}>
@@ -170,7 +178,7 @@ function hand() {
 var LOSS_LINE = "Карта не лошадь — к утру повезёт";
 var LOSS_BY = "";
 
-function LossLine({ onDone }) {
+function LossLine({ line, by, onDone }) {
   useEffect(function () { var t = setTimeout(onDone, 5000); return function () { clearTimeout(t); }; }, []);
   var stars = [[8, 14], [84, 10], [20, 30], [70, 26], [46, 8], [10, 62], [88, 58], [30, 80], [66, 84], [50, 70], [92, 36], [4, 40]];
   return (
@@ -180,8 +188,8 @@ function LossLine({ onDone }) {
         {stars.map(function (p, i) {
           return <span key={i} aria-hidden="true" style={{ position: "absolute", left: p[0] + "%", top: p[1] + "%", color: "#ffd75e", fontSize: 22 + (i % 3) * 12, transform: "scale(0)", animation: "ll-spark 1.1s ease-in-out " + (i % 6) * 0.22 + "s 4" }}>✦</span>;
         })}
-        <div style={{ fontFamily: "'Old Standard TT',serif", fontSize: "clamp(30px, 9vw, 56px)", lineHeight: 1.25, color: "#ffe9a8", textShadow: "0 0 18px rgba(255,200,80,.8)", animation: "ll-in .7s cubic-bezier(.2,1.4,.4,1)" }}>{LOSS_LINE}</div>
-        {LOSS_BY && <div style={{ marginTop: 14, fontSize: 18, color: "#f3dfb0" }}>— {LOSS_BY}</div>}
+        <div style={{ fontFamily: "'Old Standard TT',serif", fontSize: "clamp(30px, 9vw, 56px)", lineHeight: 1.25, color: "#ffe9a8", textShadow: "0 0 18px rgba(255,200,80,.8)", animation: "ll-in .7s cubic-bezier(.2,1.4,.4,1)" }}>{line}</div>
+        {by && <div style={{ marginTop: 14, fontSize: 18, color: "#f3dfb0" }}>— {by}</div>}
       </div>
     </div>
   );
@@ -211,7 +219,7 @@ export function Ochko() {
   return (
     <div lang="ru" style={felt}>
       {fx}
-      {lost > seen && <LossLine key={lost} onDone={function () { setSeen(lost); }} />}
+      {lost > seen && <LossLine key={lost} line={LOSS_LINE} by={LOSS_BY} onDone={function () { setSeen(lost); }} />}
       <div style={{ fontSize: 13 }}>Вы: {tally.me} · Банкир: {tally.ai}</div>
       <div style={{ fontSize: 14 }}>Банкир{g.done ? ": " + total(g.ai) : ""}</div>
       <div style={row}>{g.ai.map(function (c, i) { return g.done || i === 0 ? <Card key={c.id} c={c} /> : <Card key={c.id} back />; })}</div>
