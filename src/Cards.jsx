@@ -104,7 +104,7 @@ function computer(g) {
 
 // The words that fill the screen when you lose at дурак. Type your line between
 // the quotes; while it is empty nothing extra is shown. The second is its author.
-var DURAK_LINE = "Но не "очко" обычно губит, а к одиннадцати туз";
+var DURAK_LINE = "Но не «очко» обычно губит, а к одиннадцати туз";
 var DURAK_BY = "";
 
 export function Durak() {
