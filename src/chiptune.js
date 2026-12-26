@@ -107,10 +107,30 @@ export function startTension() {
 // model, so there are no sound files. Written for this app.
 var Am = [-24, [-12, -9, -5]], Dm = [-19, [-12, -7, -4]], E7 = [-17, [-13, -10, -7]], E = [-17, [-13, -10, -5]],
   C = [-21, [-9, -5, -2]], G = [-26, [-14, -10, -7]], F_ = [-28, [-16, -12, -9]], Gm = [-26, [-14, -11, -7]], A7 = [-24, [-14, -8, -5]];
+// Two old Russian folk tunes for the card table, both long out of copyright:
+// «Во поле берёза стояла» and «Коробейники». [note, length in eighths], notes
+// in semitones from A4, four eighths to a bar with one chord each.
+var BIRCH = [[7,2],[7,2],[7,2],[7,2],[5,2],[3,1],[3,1],[2,2],[0,2],
+  [7,2],[7,2],[7,2],[7,2],[5,2],[3,1],[3,1],[2,2],[0,2],
+  [2,3],[5,1],[3,1],[2,1],[0,2],[2,3],[5,1],[3,1],[2,1],[0,2]];
+var PEDLARS = [[7,2],[2,1],[3,1],[5,2],[3,1],[2,1],[0,2],[0,1],[3,1],[7,2],[5,1],[3,1],[2,3],[3,1],[5,2],[7,2],[3,2],[0,2],[0,4],
+  [null,1],[5,2],[8,1],[12,2],[10,1],[8,1],[7,3],[3,1],[7,2],[5,1],[3,1],[2,2],[2,1],[3,1],[5,2],[7,2],[3,2],[0,2],[0,4]];
+var BIRCH_BARS = [Am, Am, Dm, Am, Am, Am, Dm, Am, E7, Am, E7, Am];
+var PEDLAR_BARS = [E, E7, Am, Am, E, E7, Am, Am, Dm, Dm, C, C, E, E7, Am, Am];
+function folk(first, second) {
+  var melody = [], bars = [];
+  [first, second].forEach(function (part) {
+    part[0].forEach(function (n) { for (var i = 0; i < n[1]; i++) melody.push(i ? null : n); });
+    bars = bars.concat(part[1]);
+  });
+  return { folk: true, melody: melody, bars: bars, beats: 4, each: 0.21 };
+}
+
+var BIRCH_PART = [BIRCH, BIRCH_BARS], PEDLAR_PART = [PEDLARS, PEDLAR_BARS];
 // beats: in a bar (3 is a waltz), each: seconds a beat, roll: arpeggio or strum
 var BARDS = {
-  durak:    { bars: [Am, Am, Dm, Dm, E7, E, Am, E], beats: 3, each: 0.52, tune: [null, 0, null, -2, -4, null, 1, null, null, 0, -5, null, -4, null, -2, null, null, null, 3, null, 0, null, -1, null] },
-  ochko:    { bars: [Dm, Gm, A7, Dm, F_, Gm, A7, Dm], beats: 4, each: 0.36, tune: [5, null, 3, 1, 0, null, null, null, -2, null, 0, 1, -3, null, null, null] },
+  durak:    folk(BIRCH_PART, PEDLAR_PART),
+  ochko:    folk(PEDLAR_PART, BIRCH_PART),
   cross:    { bars: [Am, F_, C, E], beats: 4, each: 0.55, roll: true, tune: [null, null, 7, null, 3, null, null, null, 5, null, 2, null, null, null, null, null] },
   scramble: { bars: [C, G, Am, Am, F_, C, G, G], beats: 3, each: 0.42, tune: [3, null, 7, 5, null, 2, 0, null, 3, 2, null, null] },
   wordle:   { bars: [Am, Dm, G, C, F_, Dm, E7, Am], beats: 4, each: 0.48, roll: true, tune: [0, null, null, null, -4, null, null, null, -2, null, null, null, 3, null, null, null] },
@@ -151,6 +171,15 @@ export function startBard(name) {
     if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
     while (next < ctx.currentTime + 0.25) {
       var bar = song.bars[Math.floor(beat / song.beats) % song.bars.length], at = beat % song.beats;
+      if (song.folk) {
+        // bass, then a chord on the off beat; the tune on top, long notes
+        // trembled as a balalaika would
+        if (at === 0) pluck(bar[0], next, 0.18);
+        if (at === 2) bar[1].forEach(function (s, i) { pluck(s, next + i * 0.015, 0.055); });
+        var note = song.melody[beat % song.melody.length];
+        if (note && note[0] !== null) for (var h = 0; h < (note[1] > 1 ? note[1] * 2 : 1); h++) pluck(note[0], next + h * song.each / 2, h ? 0.07 : 0.17);
+        next += song.each; beat++; continue;
+      }
       if (at === 0) pluck(bar[0], next, 0.22);
       else if (song.roll) pluck(bar[1][(at - 1) % 3], next, 0.11);
       else bar[1].forEach(function (s, i) { pluck(s, next + i * 0.022, 0.07); });

@@ -3,7 +3,7 @@
 // casino for «Очко». All drawn here, square by square.
 import { useEffect, useRef } from "react";
 
-var W = 192, H = 112;
+var W = 192, H = 112, NEAR = 30;          // NEAR: the strip at your own edge of the table
 
 function kit(c) {
   var box = function (x, y, w, h, color) { c.fillStyle = color; c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
@@ -18,7 +18,7 @@ function kit(c) {
 }
 
 // One person behind the table, centred on x, shoulders ending at y = base.
-// p: coat, skin, hair, hat ("ushanka"), fur, beard, moustache, lady, bowtie.
+// p: coat, skin, hair, hat ("ushanka" or "kubanka"), fur, beard, moustache, lady, braid, bowtie.
 function person(k, x, base, p, t, seed) {
   var box = k.box, oval = k.oval;
   var bob = Math.floor((t + seed * 5) / 7) % 2;                 // breathing
@@ -50,7 +50,13 @@ function person(k, x, base, p, t, seed) {
   if (p.moustache || p.beard) { box(x - 5, y + 23, 5, 2, p.hair); box(x + 1, y + 23, 5, 2, p.hair); }
   box(x - 2, y + 25, 5, talk ? 3 : 1, p.lady ? "#b3202c" : "#6e2f28");
   // a braid over one shoulder
-  if (p.lady && p.hat) for (var b = 0; b < 6; b++) box(x + 10 - (b & 1), y + 27 + b * 3, 4, 3, b & 1 ? "#a8691f" : p.hair);
+  if (p.braid) for (var b = 0; b < 6; b++) box(x + 10 - (b & 1), y + 27 + b * 3, 4, 3, b & 1 ? "#a8691f" : p.hair);
+  if (p.hat === "kubanka") {                       // the Cossacks' flat round cap
+    box(x - 8, y + 12, 3, 5, p.hair); box(x + 6, y + 12, 3, 5, p.hair);
+    box(x - 11, y + 2, 23, 11, p.fur);
+    box(x - 10, y, 21, 3, "#b3202c"); box(x - 1, y, 3, 3, "#ffd23f"); box(x - 5, y + 1, 11, 1, "#ffd23f");
+    for (var f = -10; f <= 10; f += 3) { box(x + f, y + 4 + (f & 1) * 2, 2, 2, "rgba(255,255,255,.16)"); box(x + f + 1, y + 9 + (f & 1), 2, 2, "rgba(0,0,0,.35)"); }
+  }
   if (p.hat === "ushanka") {
     oval(x, y + 6, 11, 7, p.cap);
     box(x - 14, y + 9, 6, 17, p.cap); box(x + 9, y + 9, 6, 17, p.cap);          // ear flaps
@@ -101,13 +107,11 @@ function newYear(k, t) {
     box(i, gy, 6, 1, "#1d5a34"); box(i + 2, gy + 1, 2, 2, (i / 6 + Math.floor(t / 5)) % 2 ? hues[(i / 6) % 4] : "#8a8a8a");
   }
   // the company
-  person(k, 34, 82, { coat: "#3d5a80", skin: "#eab893", hair: "#4a2c1a", moustache: true, hat: "ushanka", cap: "#5b4332", fur: "#a98362" }, t, 1);
+  person(k, 34, 82, { coat: "#3d5a80", skin: "#eab893", hair: "#4a2c1a", moustache: true, hat: "kubanka", fur: "#2b2422" }, t, 1);
   person(k, 96, 80, { coat: "#4a4a52", skin: "#e8b28c", hair: "#b9b4ad", beard: true, hat: "ushanka", cap: "#2f2f36", fur: "#77727a" }, t, 2);
-  person(k, 156, 82, { coat: "#2f6b4f", skin: "#f0c09c", hair: "#c9862f", lady: true, hat: "ushanka", cap: "#8a8f9a", fur: "#eef0f4" }, t, 3);
+  person(k, 156, 82, { coat: "#2f6b4f", skin: "#f0c09c", hair: "#c9862f", lady: true, braid: true }, t, 3);
   // table and cloth
   box(0, 80, W, 4, "#fbf7ee"); box(0, 84, W, 28, "#eee6d6");
-  for (i = 0; i < W; i += 8) box(i, 106, 4, 3, "#c0392b");
-  box(0, 109, W, 3, "#d8cdb8");
   // the feast
   bottle(k, 8, 70, "#cfe6ee", "#c0392b", "#d9d9d9");                        // водка
   bottle(k, 59, 68, "#1f6b3c", "#f0d98c", "#e8b923");                      // шампанское
@@ -189,9 +193,38 @@ function casino(k, t) {
   }
 }
 
+// Your own edge of the table, seen from your chair: your hands, glass and plate.
+function newYearNear(k, t) {
+  var box = k.box, oval = k.oval, i;
+  box(0, 0, W, NEAR, "#eee6d6");
+  plate(k, 20, 12); oval(17, 10, 6, 3, "#f3e6a8"); box(14, 8, 2, 2, "#5a9e3a"); box(19, 10, 2, 2, "#e8862f"); box(26, 9, 8, 3, "#6fa23a");
+  glass(k, 168, 5, "#f4d35e"); box(170, 6 - Math.floor(t / 3) % 3, 1, 1, "#fff");
+  oval(146, 14, 5, 4, "#f28c1b"); box(146, 9, 3, 2, "#3f8a34");
+  box(178, 14, 12, 2, "#c9ced6"); box(186, 8, 2, 10, "#c9ced6");           // fork
+  for (i = 0; i < W; i += 8) box(i, 22, 4, 3, "#c0392b");
+  box(0, 25, W, 5, "#d8cdb8");
+  var tap = t % 50 < 6 ? 1 : 0;
+  hand(k, 56, 20 - tap, "#e8b28c", "#35506e"); box(53, 26, 14, 4, "#35506e");
+  hand(k, 130, 20, "#e8b28c", "#35506e"); box(127, 26, 14, 4, "#35506e");
+}
+function casinoNear(k, t) {
+  var box = k.box, oval = k.oval, i;
+  box(0, 0, W, NEAR, "#1d6b42");
+  for (i = 0; i < W; i += 2) box(i, 2 + Math.round(Math.pow((i - 96) / 40, 2)), 2, 1, "#d8c26a");
+  [[16, 17, "#c62828", 5], [28, 19, "#111", 3], [164, 18, "#1f35c4", 4], [177, 16, "#1f9d45", 6]].forEach(function (s) {
+    for (var n = 0; n < s[3]; n++) { oval(s[0], s[1] - n * 2, 5, 2, s[2]); box(s[0] - 1, s[1] - 2 - n * 2, 3, 1, "#fff"); }
+  });
+  box(0, 22, W, 8, "#6b3f1f"); box(0, 22, W, 1, "#c9a13b"); box(0, 27, W, 3, "#4a2a12");
+  var tap = t % 50 < 6 ? 1 : 0;
+  hand(k, 56, 19 - tap, "#e8b28c", "#2a2a33"); box(53, 25, 14, 5, "#2a2a33");
+  hand(k, 130, 19, "#e8b28c", "#2a2a33"); box(127, 25, 14, 5, "#2a2a33");
+}
+
 var SCENES = {
-  newyear: { draw: newYear, label: "Friends in ushankas playing cards at a New Year's table" },
-  casino: { draw: casino, label: "A casino table with a banker and two players" },
+  newyear: { draw: newYear, h: H, label: "Friends at a New Year's table playing cards with you" },
+  newyearNear: { draw: newYearNear, h: NEAR, label: "Your hands, glass and plate" },
+  casino: { draw: casino, h: H, label: "A casino table with a banker and two players" },
+  casinoNear: { draw: casinoNear, h: NEAR, label: "Your hands and chips" },
 };
 
 export default function Scene({ name }) {
@@ -206,6 +239,6 @@ export default function Scene({ name }) {
     var id = setInterval(frame, 140);
     return function () { clearInterval(id); };
   }, [name]);
-  return <canvas ref={ref} width={W} height={H} role="img" aria-label={SCENES[name].label}
-    style={{ display: "block", width: "100%", height: "auto", imageRendering: "pixelated", borderRadius: 12, boxShadow: "0 3px 14px rgba(0,0,0,.25)" }} />;
+  return <canvas ref={ref} width={W} height={SCENES[name].h} role="img" aria-label={SCENES[name].label}
+    style={{ display: "block", width: "100%", height: "auto", imageRendering: "pixelated" }} />;
 }

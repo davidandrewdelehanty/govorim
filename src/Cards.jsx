@@ -16,13 +16,18 @@ function newDeck() {
   return d;
 }
 var suitName = function (s) { return SUITS.filter(function (u) { return u.s === s; })[0].name; };
-var action = { fontFamily: "'Literata',serif", fontSize: 16, padding: "10px 24px", borderRadius: 10, cursor: "pointer", border: "1px solid #2a1f14", background: "#2a1f14", color: "#fff" };
+var action = { fontFamily: "'Literata',serif", fontSize: 16, padding: "10px 24px", borderRadius: 10, cursor: "pointer", border: "1px solid #c9a13b", background: "#2a1f14", color: "#fff" };
 var felt = { maxWidth: 440, margin: "0 auto", padding: "12px 8px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 10 };
 var row = { display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 5 };
+// The picture and the play are one table: the people at the top, the cards on
+// the cloth in the middle, your own edge at the bottom.
+var room = { width: "100%", borderRadius: 14, overflow: "hidden", boxShadow: "0 4px 18px rgba(0,0,0,.28)" };
+var cloth = { display: "flex", flexDirection: "column", alignItems: "center", gap: 7, padding: "0 3px 4px" };
+var tight = { display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 3 };
 
-function Card({ c, back, onClick, dim }) {
-  var style = { width: 46, height: 66, borderRadius: 7, border: "1px solid #555", display: "inline-flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 0,
-    fontFamily: "'Literata',serif", cursor: onClick ? "pointer" : "default", opacity: dim ? .5 : 1,
+function Card({ c, back, small, onClick, dim }) {
+  var style = { width: small ? 32 : 46, height: small ? 44 : 66, borderRadius: 7, border: "1px solid #555", display: "inline-flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 0,
+    fontFamily: "'Literata',serif", cursor: onClick ? "pointer" : "default", opacity: dim ? .5 : 1, boxShadow: "0 2px 4px rgba(0,0,0,.35)",
     background: back ? "repeating-linear-gradient(45deg,#7a2632,#7a2632 4px,#93333f 4px,#93333f 8px)" : "#fff" };
   if (back) return <span style={style} aria-label="Карта рубашкой вверх" />;
   var red = c.s === "♥" || c.s === "♦";
@@ -129,11 +134,13 @@ export function Durak() {
     <div lang="ru" style={felt}>
       {fx}
       {line && <LossLine line={DURAK_LINE} by={DURAK_BY} onDone={function () { setLine(false); }} />}
+      <div style={room}>
       <Scene name="newyear" />
+      <div style={Object.assign({}, cloth, { background: "#eee6d6" })}>
+      <div style={tight}>{g.ai.map(function (c) { return <Card key={c.id} back small />; })}</div>
       <div style={{ fontSize: 13 }}>Компьютер: {g.ai.length} · Колода: {g.deck.length} · Козырь: <b style={{ color: t === "♥" || t === "♦" ? "#c62828" : "#111" }}>{suitName(t)} {t}</b></div>
-      <div style={row}>{g.ai.map(function (c) { return <Card key={c.id} back />; })}</div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, minHeight: 130, width: "100%", background: "#2f6b45", borderRadius: 14, padding: 10 }}>
-        {g.deck.length > 0 && <div style={{ textAlign: "center", color: "#fff", fontSize: 11 }}><Card c={g.trump} /><div>козырь</div></div>}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, minHeight: 100, width: "100%" }}>
+        {g.deck.length > 0 && <div style={{ textAlign: "center", fontSize: 11 }}><Card c={g.trump} /><div>козырь</div></div>}
         <div style={Object.assign({}, row, { flex: 1, gap: 8 })}>
           {g.table.map(function (p) {
             return (
@@ -146,11 +153,14 @@ export function Durak() {
         </div>
       </div>
       <div role="status" style={{ minHeight: 22, fontSize: 15 }}>{g.msg || (mineToDefend ? "Отбивайтесь или берите." : "")}</div>
-      <div style={row}>{sorted(g.me, t).map(function (c) { return <Card key={c.id} c={c} dim={!usable(c)} onClick={function () { play(c); }} />; })}</div>
+      <div style={tight}>{sorted(g.me, t).map(function (c) { return <Card key={c.id} c={c} dim={!usable(c)} onClick={function () { play(c); }} />; })}</div>
       <div style={row}>
         {mineToDefend && <button style={action} onClick={function () { setG(Object.assign({}, g, { taking: true, msg: "Вы берёте." })); }}>Беру</button>}
         {mineToAttack && g.table.length > 0 && <button style={action} onClick={function () { setG(finish(g, g.taking)); }}>{g.taking ? "Пусть берёт" : "Бито"}</button>}
         {g.over && <button style={action} onClick={function () { setG(deal()); }}>Новая игра</button>}
+      </div>
+      </div>
+      <Scene name="newyearNear" />
       </div>
       <details style={{ fontSize: 13, color: "rgba(0,0,0,.65)", textAlign: "left" }}>
         <summary lang="en">How to play</summary>
@@ -222,7 +232,9 @@ export function Ochko() {
     <div lang="ru" style={felt}>
       {fx}
       {lost > seen && <LossLine key={lost} line={LOSS_LINE} by={LOSS_BY} onDone={function () { setSeen(lost); }} />}
+      <div style={room}>
       <Scene name="casino" />
+      <div style={Object.assign({}, cloth, { background: "#1d6b42", color: "#fff" })}>
       <div style={{ fontSize: 13 }}>Вы: {tally.me} · Банкир: {tally.ai}</div>
       <div style={{ fontSize: 14 }}>Банкир{g.done ? ": " + total(g.ai) : ""}</div>
       <div style={row}>{g.ai.map(function (c, i) { return g.done || i === 0 ? <Card key={c.id} c={c} /> : <Card key={c.id} back />; })}</div>
@@ -238,6 +250,9 @@ export function Ochko() {
             <button style={action} onClick={function () { end(g.me, g.deck); }}>Хватит</button>
           </>
         )}
+      </div>
+      </div>
+      <Scene name="casinoNear" />
       </div>
       <details style={{ fontSize: 13, color: "rgba(0,0,0,.65)", textAlign: "left" }}>
         <summary lang="en">How to play</summary>
