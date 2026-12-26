@@ -24,7 +24,7 @@ const BUILTINS = new Set([
   "RegExp","Error","TypeError","RangeError","SyntaxError","Map","Set","WeakMap","WeakSet",
   "Promise","Proxy","Reflect","Intl","Function","undefined","NaN","Infinity","globalThis",
   "parseInt","parseFloat","isNaN","isFinite","encodeURIComponent","decodeURIComponent",
-  "encodeURI","decodeURI","ArrayBuffer","Uint8Array","Float32Array","Int8Array","Float64Array","DataView",
+  "encodeURI","decodeURI","ArrayBuffer","Uint8Array","Float32Array","Uint32Array","Int32Array","Int8Array","Float64Array","DataView",
   "arguments","eval",
 ]);
 

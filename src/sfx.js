@@ -40,6 +40,10 @@ var SOUNDS = {
   coins: function (c, t) { [1900, 2500, 3100].forEach(function (f, i) { tone(c, t + i * 0.07, 0.18, f, f, "triangle", 0.09); }); },
   rain: function (c, t) { burst(c, t, 2.4, "highpass", 2500, 3500, 0.09); },
   wind: function (c, t) { burst(c, t, 2.4, "bandpass", 300, 800, 0.16); },
+  punch: function (c, t) { burst(c, t, 0.09, "lowpass", 1800, 200, 0.6); tone(c, t, 0.12, 190, 60, "square", 0.12); },
+  miss: function (c, t) { burst(c, t, 0.14, "bandpass", 500, 1600, 0.16); },
+  gulp: function (c, t) { [0, 0.16, 0.32].forEach(function (d) { tone(c, t + d, 0.1, 190, 340, "sine", 0.2); }); tone(c, t + 0.5, 0.25, 2300, 2250, "triangle", 0.08); },
+  whistle: function (c, t) { [0, 0.09, 0.18, 0.27].forEach(function (d) { tone(c, t + d, 0.08, 2500, 2900, "square", 0.05); }); },
   // horse and wagon for the length of one leg
   travel: function (c, t) {
     for (var i = 0; i < 9; i++) {

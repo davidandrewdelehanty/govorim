@@ -9,6 +9,7 @@ import { win, best, resetVisit, played } from "./scores.js";
 import Geo from "./Geo.jsx";
 import World from "./World.jsx";
 import { startTension, startBard } from "./chiptune.js";
+import Buhat from "./Buhat.jsx";
 import { Cheer, useCheer, useTune } from "./fx.jsx";
 import { Wordle, Chain } from "./WordGames.jsx";
 import Blaster from "./Blaster.jsx";
@@ -480,7 +481,7 @@ function Colours({ recordings, duck }) {
   );
 }
 
-export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", cross: "Crossword", colours: "Colors", munch: "Числоед", wordle: "Пять букв", chain: "Word chains", blaster: "Star blaster", durak: "Дурак", ochko: "Очко", trail: "Сибирский тракт", geo: "Города России", world: "Страны мира" };
+export var GAME_NAMES = { hang: "Hangman", scramble: "Word scramble", numbers: "Numbers by ear", cross: "Crossword", colours: "Colors", munch: "Числоед", wordle: "Пять букв", chain: "Word chains", blaster: "Star blaster", durak: "Дурак", ochko: "Очко", trail: "Сибирский тракт", geo: "Города России", world: "Страны мира", buhat: "Бухать" };
 
 // How common a word must be to turn up in a word game, chosen game by game.
 var TOPS = [500, 1000, 2000, 3000, 4000, 5000];
@@ -495,7 +496,7 @@ var savedTop = function (game) {
 export default function Games({ game, vocab, within, recordings, onBack }) {
   var usesWords = ["hang", "cross", "scramble", "wordle", "chain"].indexOf(game) !== -1;
   // Hangman, Числоед, the blaster, the trail and the map bring their own music.
-  var ownMusic = game === "hang" || game === "munch" || game === "blaster" || game === "trail" || game === "geo" || game === "world";
+  var ownMusic = game === "hang" || game === "munch" || game === "blaster" || game === "trail" || game === "geo" || game === "world" || game === "buhat";
   var tune = useTune(0, game, startBard);
   var [top, setTop] = useState(function () { return savedTop(game); });
   // [rank, word, meaning] for the commonest words, fetched once per visit.
@@ -568,6 +569,7 @@ export default function Games({ game, vocab, within, recordings, onBack }) {
         : game === "trail" ? <Trail />
         : game === "geo" ? <Geo />
         : game === "world" ? <World />
+        : game === "buhat" ? <Buhat />
         : !ready ? <div style={col}>Loading the word list…</div>
         : !words.length ? <div style={col}>The word list didn't load. Check your connection and open the game again.</div>
         : game === "cross" ? <Crossword key={top} words={words} />

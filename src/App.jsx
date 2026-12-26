@@ -28595,6 +28595,7 @@ quizMode ? (
                       ["durak", "Дурак", "The classic Russian card game, against the computer."],
                       ["ochko", "Очко", "Russian twenty-one against the banker."],
                       ["blaster", "Star blaster", "Plus, minus, times and divide in Russian: shoot the rock with the right answer."],
+                      ["buhat", "Бухать", "Walk from Red Square to the Bolshoi on vodka alone, past gopniks and police. Strong language."],
                       ["trail", "Сибирский тракт", "Cross Russia from Moscow to Vladivostok before winter."],
                       ["geo", "Города России", "Name the major cities on the map of Russia."],
                       ["world", "Страны мира", "Name the countries on a map of the world."],

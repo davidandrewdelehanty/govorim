@@ -249,3 +249,63 @@ export function startBard(name) {
     stop: function () { clearInterval(timer); try { master.disconnect(); } catch (e) {} }
   };
 }
+
+// Russian folk songs on an old games console, for «Бухать». Written in ABC, a
+// bar at a time, each with the bass note under it. All long out of copyright:
+// an old song from Gustav Lange's violin school and «Калинка» (1860), whose
+// refrain is always sung faster and faster, so it does the fights.
+var OLD_SONG = ["EccB A", "AG/F/EF/G/ A", "Acd>c A", "B2F2 B", "Fddc D", "cBAF F", "EAB>c E", "A3z A", "AAGF F", "e2d2 E", "GGc>B E", "B2A2 A", "ccBA F", "A2G2 C", "CFA>G C", "F2z2 F", "BBcd B", "fedB E", "Ecc>B E", "A3z A"];
+var KALINKA_VERSE = ["BdcB/A/ G", "G2D2 G", "BdcB/A/ G", "G2D2 G", "E2EF C", "AGFE A", "D2D2 D", "D2d2 D", "BdAB G", "G2D2 G", "BdAB G", "G2D2 G", "E2EF C", "AGFE A", "d2c2 D", "B4 B"];
+var KALINKA = ["A2FG B", "A2FG B", "A2GF B", "E2BB E", "A>GFG B", "A2FG B", "A2GF B", "E2B2 E"];
+var STEPS = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
+function readAbc(bars, sharps) {
+  var out = [];
+  var pitch = function (ch) { var up = ch.toUpperCase(); return STEPS[up] + (sharps.indexOf(up) >= 0 ? 1 : 0) + (ch !== up ? 12 : 0); };
+  bars.forEach(function (bar) {
+    var half = bar.split(" "), re = /([A-Ga-gz])(\d*)(\/?)(>?)/g, m, long = 0, first = true;
+    while ((m = re.exec(half[0]))) {
+      var len = (Number(m[2]) || 1) * (m[3] ? .5 : 1) + (long ? -.5 : 0) + (m[4] ? .5 : 0);
+      out.push({ n: m[1] === "z" ? null : pitch(m[1]), len: len, bass: first ? pitch(half[1]) - 24 : null });
+      long = m[4]; first = false;
+    }
+  });
+  return out;
+}
+var FOLK = {
+  walk: { notes: readAbc(OLD_SONG, "FCG").concat(readAbc(KALINKA_VERSE, "F"), readAbc(KALINKA_VERSE, "F")), each: .26 },
+  fight: { notes: readAbc(KALINKA, "F"), each: .235, drum: true },
+};
+export function startFolk(name) {
+  var ctx = getCtx();
+  if (!ctx) return { level: function () {}, mute: function () {}, stop: function () {} };
+  var song = FOLK[name] || FOLK.walk, master = ctx.createGain(), i = 0, heat = 0, next = ctx.currentTime + .05;
+  master.connect(ctx.destination);
+  var note = function (semi, when, len, type, vol) {
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.value = F(semi);
+    g.gain.setValueAtTime(vol, when); g.gain.setValueAtTime(vol * .7, when + len * .5); g.gain.exponentialRampToValueAtTime(.001, when + len);
+    o.connect(g); g.connect(master); o.start(when); o.stop(when + len);
+  };
+  var timer = setInterval(function () {
+    if (next < ctx.currentTime) next = ctx.currentTime + .05;
+    while (next < ctx.currentTime + .2) {
+      var n = song.notes[i % song.notes.length], each = song.each / (1 + heat * .16), up = Math.floor(heat / 2);
+      if (n.n !== null) {
+        note(n.n + up, next, n.len * each * .92, "square", .035);
+        if (heat >= 3) note(n.n + up + 12, next, n.len * each * .5, "square", .014);
+      }
+      if (n.bass !== null) for (var b = 0; b < 4; b++) {         // oom-pah under each bar
+        note(n.bass + up + (b % 2 ? 7 : 0), next + b * each, each * .8, "triangle", .12);
+        if (song.drum) note(b % 2 ? 26 : -30, next + b * each, .04, "square", b % 2 ? .012 : .05);
+        if (heat >= 5) note(3 + up + b % 2, next + (b + .5) * each, each * .4, "sawtooth", .02);
+      }
+      next += n.len * each; i++;
+    }
+  }, 50);
+  return {
+    level: function (v) { heat = Math.max(0, Math.min(6, v)); },
+    mute: function (quiet) { master.gain.value = quiet ? 0 : 1; },
+    stop: function () { clearInterval(timer); try { master.disconnect(); } catch (e) {} },
+  };
+}
+export var folkBars = FOLK;

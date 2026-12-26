@@ -109,7 +109,7 @@ function knownSongIds() {
 }
 
 // ── Main handler ──────────────────────────────────────────────────────────────
-const GAMES = ["hang", "scramble", "numbers", "cross", "colours", "munch", "wordle", "chain", "blaster", "durak", "ochko", "trail", "geo", "world"];
+const GAMES = ["hang", "scramble", "numbers", "cross", "colours", "munch", "wordle", "chain", "blaster", "durak", "ochko", "trail", "geo", "world", "buhat"];
 
 export default async function handler(req, res) {
   // ── Anonymous reading counter ───────────────────────────────────────────
