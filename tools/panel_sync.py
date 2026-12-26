@@ -12,7 +12,7 @@
 # once in each, then word by word between those runs. A paragraph gets a jump
 # point only when 80% of the words around its opening (four before, eight
 # after) are found in the recording at the same place.
-import bisect, collections, json, os, re, sys
+import bisect, collections, difflib, json, os, re, sys
 sys.path.insert(0, "tools")
 from reader_chapters import reader_chapters
 
@@ -38,7 +38,13 @@ def tokens(rows):
             out.append((t0 + gap * done / size, w)); done += len(w)
     return out
 
+LOOSE = False       # for a narrator who can't spell: words that only sound alike
+FLAT = str.maketrans("оыэюйбвгдзжщъь", "аиеуипфктсшш  ")
+
 def like(a, b):
+    if LOOSE and a != b:
+        x, y = (w.translate(FLAT).replace(" ", "") for w in (a, b))
+        return 1.2 if x and y and difflib.SequenceMatcher(None, x, y).ratio() >= .7 else 0.0
     if a == b: return 2.0 if len(a) > 3 else 1.2
     n = min(len(a), len(b))
     if n < 4 or abs(len(a) - len(b)) > 3: return 0.0
@@ -139,13 +145,18 @@ def main():
             rows = (caps.get(vid) or {}).get("rows")
             if not rows: print("  no transcript", vid); continue
             res = place(chs[a:z + 1], tokens(rows))
+            global LOOSE
+            for c in job.get("loose", []):              # one chapter in its known stretch of the recording
+                v = b["videos"][str(c)]; LOOSE = True
+                res[c - a] = place([chs[c]], [x for x in tokens(rows) if v["start"] - 2 <= x[0] < v["end"]])[0]; LOOSE = False
             for n, r in enumerate(res):
                 done[a + n] = r
                 nxt = res[n + 1][1] if n + 1 < len(res) else None
                 vids[str(a + n)] = {"youtube": vid, "start": max(0, int((r[1] or 0) - 1))}
                 if nxt: vids[str(a + n)]["end"] = max(0, int(nxt - 1))
                 elif r[2]: vids[str(a + n)]["end"] = int(r[2]) + 6
-        good = {c: r for c, r in done.items() if r[3] >= .5 and r[0]}
+        # "partial": chapters whose recording is known to cover only their beginning
+        good = {c: r for c, r in done.items() if (r[3] >= .5 or c in job.get("partial", [])) and r[0]}
         n = sum(len(r[0]) for r in good.values()); all_ = sum(len(c) for c in chs)
         print("## %s: %d of %d chapters, %d jump points for %d paragraphs" % (job["title"], len(good), len(chs), n, all_))
         for c in sorted(done):

@@ -35,7 +35,9 @@ export function readingClock(words, marks, start, end) {
   if (last.w < total) {
     // To the end of the chapter — but not dawdling through a long outro.
     var due = last.t + (total - last.w) / rate;
-    points.push({ w: total, t: Math.max(last.t + .1, end > last.t ? (known.length ? Math.min(end, due + 8) : end) : due) });
+    var fits = end > last.t && (total - last.w) / (end - last.t) < rate * 2;
+    // A recording that stops partway through the text just keeps its pace.
+    points.push({ w: total, t: !known.length && end > start ? end : fits ? Math.min(end, due + 8) : due });
   }
   // The paragraph being read at a moment, and how far through it.
   return function (sec) {
