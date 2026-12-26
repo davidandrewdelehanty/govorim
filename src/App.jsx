@@ -17,6 +17,7 @@ import { readUiLang, saveUiLang, applyUiLang, trUi } from "./uilang.js";
 import FAMOUS_FILES from "./famous.js";
 import Games, { gameWords } from "./Games.jsx";
 import GamePlays from "./GamePlays.jsx";
+import AdminGames from "./AdminGames.jsx";
 import { authorInfo, authorSrc, authorCropStyle, AUTHOR_EN } from "./authors.js";
 import IMAGE_MAP from "./image-map.json";
 import COURSE_PICS from "./course-pictures.json";
@@ -23227,6 +23228,7 @@ quizMode ? (
                   </div>
                 </div>
               )}
+              {!adminLoad && <AdminGames />}
               {!adminLoad && (
                 <div className="adm-row adm-today"
                   onClick={function(){ if (!adminDays) loadAdminDays(); setAdminDetail({ __days: true }); }}>

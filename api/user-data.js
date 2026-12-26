@@ -31,7 +31,7 @@ import {
   S3Client, GetObjectCommand, PutObjectCommand
 } from "@aws-sdk/client-s3";
 import { listAccounts, userIdFor, r2GetJson as authGetJson, userDataKey as authDataKey, isAdminEmail, coursesCompleted } from "../lib/auth.js";
-import { requireUser, currentUser, bumpDaily, bumpDailyBook, touchSeen, findAccount,
+import { GAME_TALLY_KEY, todayKey, requireUser, currentUser, bumpDaily, bumpDailyBook, touchSeen, findAccount,
   updateBoardRow, readBoards, learnedCount, finishedCount, wordsRead, wordsReadEn, cardsReviewed,
   songsCount, drillsDone, declRight, conjRight, statBoards, uidForUsername, isHiddenUid } from "../lib/auth.js";
 import { sendEmail } from "../lib/admin/helpers.js";
@@ -172,23 +172,35 @@ export default async function handler(req, res) {
     // A leaderboard for each game: every reader's best, the top five shown.
     // The score is reported by the reader's own browser, so it is a friendly
     // board rather than a refereed one.
-    // How many times a signed-in reader has opened each game. Their own only.
+    // How many times a signed-in reader has opened each game: a GET gives back
+    // their own only. Every play, signed in or not, also goes on the site's
+    // tally by day, which only the admin's Users panel reads.
     if (req.query.anon === "gameplays") {
       const who = currentUser(req);
       res.setHeader("Cache-Control", "no-store");
-      if (!who) return res.status(200).json({ plays: {} });
-      const key = DATA_PREFIX + "gameplays/" + who.id + ".json";
+      const key = who ? DATA_PREFIX + "gameplays/" + who.id + ".json" : "";
       try {
         if (req.method === "GET") {
+          if (!who) return res.status(200).json({ plays: {} });
           const { data } = await r2GetTagged(key);
           return res.status(200).json({ plays: data || {} });
         }
         const game = String((req.body || {}).game || "");
         if (req.method !== "POST" || GAMES.indexOf(game) < 0) return res.status(400).json({ error: "No such game." });
-        await r2Update(key, function (data) {
+        if (who) await r2Update(key, function (data) {
           const all = data || {};
           all[game] = (all[game] || 0) + 1;
           return all;
+        });
+        await r2Update(GAME_TALLY_KEY, function (data) {
+          const t = data || {};
+          const days = t.days || {}, guests = t.guests || {}, k = todayKey();
+          days[k] = days[k] || {};
+          days[k][game] = (days[k][game] || 0) + 1;
+          if (!who) guests[game] = (guests[game] || 0) + 1;
+          const kept = {};
+          Object.keys(days).sort().slice(-90).forEach(function (d) { kept[d] = days[d]; });
+          return { days: kept, guests: guests };
         });
         return res.status(200).json({ kept: true });
       } catch (e) {
