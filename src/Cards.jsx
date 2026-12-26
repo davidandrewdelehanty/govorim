@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useCheer } from "./fx.jsx";
 import { win } from "./scores.js";
+import Scene from "./Scenes.jsx";
 
 var SUITS = [{ s: "♠", name: "пики", red: false }, { s: "♥", name: "червы", red: true }, { s: "♦", name: "бубны", red: true }, { s: "♣", name: "трефы", red: false }];
 var FACE = { 11: "В", 12: "Д", 13: "К", 14: "Т" };
@@ -128,6 +129,7 @@ export function Durak() {
     <div lang="ru" style={felt}>
       {fx}
       {line && <LossLine line={DURAK_LINE} by={DURAK_BY} onDone={function () { setLine(false); }} />}
+      <Scene name="newyear" />
       <div style={{ fontSize: 13 }}>Компьютер: {g.ai.length} · Колода: {g.deck.length} · Козырь: <b style={{ color: t === "♥" || t === "♦" ? "#c62828" : "#111" }}>{suitName(t)} {t}</b></div>
       <div style={row}>{g.ai.map(function (c) { return <Card key={c.id} back />; })}</div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, minHeight: 130, width: "100%", background: "#2f6b45", borderRadius: 14, padding: 10 }}>
@@ -220,6 +222,7 @@ export function Ochko() {
     <div lang="ru" style={felt}>
       {fx}
       {lost > seen && <LossLine key={lost} line={LOSS_LINE} by={LOSS_BY} onDone={function () { setSeen(lost); }} />}
+      <Scene name="casino" />
       <div style={{ fontSize: 13 }}>Вы: {tally.me} · Банкир: {tally.ai}</div>
       <div style={{ fontSize: 14 }}>Банкир{g.done ? ": " + total(g.ai) : ""}</div>
       <div style={row}>{g.ai.map(function (c, i) { return g.done || i === 0 ? <Card key={c.id} c={c} /> : <Card key={c.id} back />; })}</div>
