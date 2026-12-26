@@ -76,7 +76,7 @@ export function Wordle({ words }) {
               {[0, 1, 2, 3, 4].map(function (i) {
                 return <span key={i} data-mark={marked ? marked[i] : ""} style={{ height: 46, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, textTransform: "uppercase",
                   border: "2px solid " + (marked ? COLOUR[marked[i]] : "rgba(0,0,0,.25)"), background: marked ? COLOUR[marked[i]] : "#fff", color: marked ? "#fff" : "#000",
-                  transition: "background .4s " + (i * 0.12) + "s" }}>{text[i] || ""}</span>;
+                  transition: "background .4s " + (i * 0.12) + "s" }}>{marked && marked[i] === "hit" && word.ru[i] === "ё" ? "ё" : text[i] || ""}</span>;
               })}
             </div>
           );

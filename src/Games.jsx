@@ -78,7 +78,7 @@ function useDeck(words) {
 function Hangman({ words }) {
   var [word, next] = useDeck(words);
   var [tried, setTried] = useState([]);
-  var same = function (a, b) { return a === b || (a === "е" && b === "ё"); };
+  var same = function (a, b) { return a.replace("ё", "е") === b.replace("ё", "е"); };
   var has = function (ch) { return tried.some(function (t) { return same(t, ch); }); };
   var missed = tried.filter(function (t) { return !word.ru.split("").some(function (c) { return same(t, c); }); });
   var won = word.ru.split("").every(has);

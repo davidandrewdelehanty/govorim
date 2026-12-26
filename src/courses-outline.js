@@ -5829,27 +5829,27 @@ export default [
    },
    {
     "id": "r32-lezhat",
-    "title": "The family of лежа́ть",
+    "title": "The family of лёжа́ть",
     "n": 0
    },
    {
     "id": "r32-lezhat-practice",
-    "title": "Practice 1: The family of лежа́ть",
+    "title": "Practice 1: The family of лёжа́ть",
     "n": 12
    },
    {
     "id": "r32-lezhat-practice-2",
-    "title": "Practice 2: The family of лежа́ть",
+    "title": "Practice 2: The family of лёжа́ть",
     "n": 12
    },
    {
     "id": "r32-lezhat-practice-3",
-    "title": "Practice 3: The family of лежа́ть",
+    "title": "Practice 3: The family of лёжа́ть",
     "n": 12
    },
    {
     "id": "r32-lezhat-practice-4",
-    "title": "Practice 4: The family of лежа́ть",
+    "title": "Practice 4: The family of лёжа́ть",
     "n": 7
    },
    {
