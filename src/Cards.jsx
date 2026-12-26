@@ -188,8 +188,8 @@ function hand() {
   return { deck: deck, me: deck.splice(0, 2), ai: deck.splice(0, 2), done: false };
 }
 
-// The words that fill the screen when the banker takes the hand. Change them
-// here: the first line is the saying, the second (may be empty) its author.
+// The words that fill the screen when the banker has taken your last rouble.
+// Change them here: the first line is the saying, the second (may be empty) its author.
 var LOSS_LINE = "Но не «очко» обычно губит, а к одиннадцати туз";
 var LOSS_BY = "";
 
@@ -228,14 +228,29 @@ function Chip({ chip, onClick, off }) {
   );
 }
 
+// A lost hand: your chips slide across the table to the banker.
+function ChipsAway({ stake }) {
+  var count = Math.max(3, Math.min(10, Math.round(stake / 50)));
+  var colours = CHIPS.map(function (c) { return c.c; });
+  return (
+    <div aria-hidden="true" className="ca" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 3 }}>
+      <style>{"@keyframes ca-go{0%{top:90%;opacity:0;transform:translateX(0) scale(1.1)}12%{opacity:1}85%{opacity:1}100%{top:22%;opacity:0;transform:translateX(var(--dx)) scale(.55)}}@media(prefers-reduced-motion:reduce){.ca{display:none}}"}</style>
+      {Array.from({ length: count }).map(function (_, i) {
+        var from = 30 + (i * 37) % 40;                // spread along your edge
+        return <span key={i} style={{ position: "absolute", left: from + "%", top: "90%", width: 26, height: 26, marginLeft: -18, borderRadius: "50%", border: "5px dashed #fff", background: colours[i % colours.length], boxShadow: "0 3px 6px rgba(0,0,0,.4)", opacity: 0, "--dx": (50 - from) * 2 + "px", animation: "ca-go 1.1s cubic-bezier(.4,0,.6,1) " + i * 0.09 + "s forwards" }} />;
+      })}
+    </div>
+  );
+}
+
 export function Ochko() {
   var [g, setG] = useState(null);                 // the hand being played; null while betting
   var [bank, setBank] = useState(savedBank);
   var [bet, setBet] = useState(0);
   var [tally, setTally] = useState({ me: 0, ai: 0 });
   var [fx, cheer] = useCheer(true);
-  var [lost, setLost] = useState(0);
-  var [seen, setSeen] = useState(0);
+  var [lost, setLost] = useState(0);              // hands lost: restarts the chips
+  var [ruined, setRuined] = useState(false);      // the last of the money is gone
   useEffect(function () { try { localStorage.setItem(BANK_KEY, String(bank)); } catch (e) {} }, [bank]);
   // Банкир draws to 17; then the stake is paid out: even money, or three to
   // two on top of it for золотое очко.
@@ -246,9 +261,10 @@ export function Ochko() {
     setG({ deck: deck, me: me, ai: ai, stake: stake, pay: pay, done: true });
     setBank(function (b) { return b + pay; });
     setTally({ me: tally.me + (w ? 1 : 0), ai: tally.ai + (w ? 0 : 1) });
-    cheer(w);
-    if (w) win("ochko");
-    if (!w) setLost(function (n) { return n + 1; });
+    if (w) { cheer(true); win("ochko"); return; }
+    setLost(function (n) { return n + 1; });
+    // `bank` doesn't yet include a doubling made a moment ago.
+    if (bank - (stake - g.stake) < CHIPS[0].v) setTimeout(function () { setRuined(true); }, 1500);
   };
   var deal = function () {
     if (!bet || bet > bank) return;
@@ -271,8 +287,9 @@ export function Ochko() {
   return (
     <div lang="ru" style={felt}>
       {fx}
-      {lost > seen && <LossLine key={lost} line={LOSS_LINE} by={LOSS_BY} onDone={function () { setSeen(lost); }} />}
-      <div style={room}>
+      {ruined && <LossLine line={LOSS_LINE} by={LOSS_BY} onDone={function () { setRuined(false); }} />}
+      <div style={Object.assign({ position: "relative" }, room)}>
+      {g && g.done && !g.pay && <ChipsAway key={lost} stake={g.stake} />}
       <Scene name="casino" />
       <div style={Object.assign({}, cloth, { background: "#1d6b42", color: "#fff" })}>
       <div style={{ fontSize: 16 }}>Деньги: <b data-bank>{rubles(g ? bank : bank - bet)}</b> · Ставка: <b style={{ color: "#ffd75e" }}>{rubles(g ? g.stake : bet)}</b></div>
@@ -310,7 +327,7 @@ export function Ochko() {
       )}
       {broke && (
         <div style={row}>
-          <button style={action} onClick={function () { setBank(STAKE); setBet(0); setG(null); }}>Взять ещё {rubles(STAKE)}</button>
+          <button style={action} onClick={function () { setBank(STAKE); setBet(0); setG(null); setRuined(false); }}>Взять ещё {rubles(STAKE)}</button>
         </div>
       )}
       </div>
