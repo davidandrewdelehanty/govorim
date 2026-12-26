@@ -175,7 +175,7 @@ function hand() {
 
 // The words that fill the screen when the banker takes the hand. Change them
 // here: the first line is the saying, the second (may be empty) its author.
-var LOSS_LINE = "Карта не лошадь — к утру повезёт";
+var LOSS_LINE = "Но не «очко» обычно губит, а к одиннадцати туз";
 var LOSS_BY = "";
 
 function LossLine({ line, by, onDone }) {
