@@ -207,8 +207,8 @@ function Scramble({ words }) {
 
 var LEVELS = [{ max: 20, label: "0–20" }, { max: 100, label: "0–100" }, { max: 1000, label: "0–1000" }, { max: 1000000, label: "0–1,000,000" }];
 
-// Numbers are spoken only by native speakers: one Wikimedia Commons recording
-// per number word, played in turn. No synthetic voice anywhere.
+// Numbers are spoken only by native speakers: Wikimedia Commons recordings of
+// each number word, joined into one unbroken clip. No synthetic voice anywhere.
 // The first two hex digits of each file's MD5, which is where Commons keeps the
 // mp3 copy for phones that can't play Ogg.
 var MD5 = {"ноль":"17","один":"6d","два":"6f","три":"a1","четыре":"a6","пять":"05","шесть":"25","семь":"d1","восемь":"34","девять":"bd","десять":"29","одиннадцать":"63","двенадцать":"61","тринадцать":"a3","четырнадцать":"b5","пятнадцать":"98","шестнадцать":"f7","семнадцать":"26","восемнадцать":"1d","девятнадцать":"75","двадцать":"84","тридцать":"9d","сорок":"f6","пятьдесят":"09","шестьдесят":"d3","семьдесят":"b0","восемьдесят":"39","девяносто":"eb","сто":"78","двести":"2a","триста":"26","четыреста":"cc","пятьсот":"15","шестьсот":"db","семьсот":"33","восемьсот":"71","девятьсот":"8d","одна":"e9","две":"6b","тысяча":"42","тысячи":"a4","тысяч":"f3","миллион":"f1"};
@@ -243,16 +243,96 @@ function playable(word, url) {
   return "https://upload.wikimedia.org/wikipedia/commons/transcoded/" + (MD5[word] || COLOUR_MD5[word])[0] + "/" + (MD5[word] || COLOUR_MD5[word]) + "/" + name + "/" + name + ".mp3";
 }
 
-function Numbers({ recordings, duck }) {
+// Whose voice says which word. One woman (the Shtooka Project set) recorded all
+// but the eight below, so almost every number is in her voice alone. Where she
+// has no recording: another woman (Lvova) for the feminine "one" and the two
+// plural thousands, and one man for the rest, so a number never has more voices
+// than it must.
+var LVOVA = {
+  "одна": "e/e7/LL-Q7737_%28rus%29-Lvova-%D0%BE%D0%B4%D0%BD%D0%B0.wav",
+  "тысячи": "a/a7/LL-Q7737_%28rus%29-Lvova-%D1%82%D1%8B%D1%81%D1%8F%D1%87%D0%B8.wav",
+  "тысяч": "8/8f/LL-Q7737_%28rus%29-Lvova-%D1%82%D1%8B%D1%81%D1%8F%D1%87.wav",
+};
+function numberUrl(word) {
+  var path = LVOVA[word];
+  if (!path) {
+    var name = encodeURIComponent("Ru-" + word + ".ogg");
+    path = MD5[word][0] + "/" + MD5[word] + "/" + name;
+  }
+  // Commons' mp3 copy, which every browser can decode.
+  return "https://upload.wikimedia.org/wikipedia/commons/transcoded/" + path + "/" + path.slice(path.lastIndexOf("/") + 1) + ".mp3";
+}
+
+// The speech alone: silence cut from both ends and every clip brought to the
+// same loudness, so joined words run straight on from one another.
+var RATE = 44100;
+function trimmed(buffer) {
+  var d = buffer.getChannelData(0), peak = 0, i;
+  for (i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  var floor = peak * 0.04, from = 0, to = d.length - 1;
+  while (from < to && Math.abs(d[from]) < floor) from++;
+  while (to > from && Math.abs(d[to]) < floor) to--;
+  from = Math.max(0, from - Math.round(RATE * 0.012));
+  to = Math.min(d.length, to + Math.round(RATE * 0.03));
+  var out = d.slice(from, to), sum = 0;
+  for (i = 0; i < out.length; i++) sum += out[i] * out[i];
+  var gain = Math.min(0.13 / (Math.sqrt(sum / (out.length || 1)) || 1), 0.97 / (peak || 1));
+  var fade = Math.min(Math.round(RATE * 0.006), out.length >> 1);
+  for (i = 0; i < out.length; i++) out[i] *= gain * Math.min(1, i / fade, (out.length - 1 - i) / fade);
+  return out;
+}
+
+// A 16-bit mono WAV of the clips end to end. Played through an ordinary audio
+// element, which (unlike Web Audio) an iPhone's silent switch doesn't mute.
+function joined(parts) {
+  var total = parts.reduce(function (n, p) { return n + p.length; }, 0);
+  var view = new DataView(new ArrayBuffer(44 + total * 2)), at = 44;
+  var text = function (where, t) { for (var i = 0; i < t.length; i++) view.setUint8(where + i, t.charCodeAt(i)); };
+  text(0, "RIFF"); view.setUint32(4, 36 + total * 2, true); text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, "data"); view.setUint32(40, total * 2, true);
+  parts.forEach(function (p) {
+    for (var i = 0; i < p.length; i++, at += 2) view.setInt16(at, Math.max(-1, Math.min(1, p[i])) * 32767, true);
+  });
+  return new Blob([view], { type: "audio/wav" });
+}
+
+// Every number word, fetched and decoded once, a few at a time. Resolves to
+// { word: samples }; a word that wouldn't load is left out and tried again
+// next time.
+var SPOKEN = {};
+function loadNumberWords() {
+  var want = Object.keys(MD5).filter(function (w) { return !SPOKEN[w]; });
+  if (!want.length) return Promise.resolve(SPOKEN);
+  var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!Offline) return Promise.reject(new Error("no audio decoder"));
+  var decoder = new Offline(1, 1, RATE), i = 0;
+  var worker = function () {
+    var word = want[i++];
+    if (!word) return Promise.resolve();
+    return fetch(numberUrl(word))
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(function (data) { return new Promise(function (ok, no) { decoder.decodeAudioData(data, ok, no); }); })
+      .then(function (buffer) { SPOKEN[word] = trimmed(buffer); }, function () {})
+      .then(worker);
+  };
+  return Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]).then(function () {
+    if (!Object.keys(SPOKEN).length) throw new Error("no recordings");
+    return SPOKEN;
+  });
+}
+
+function Numbers({ duck }) {
   var [max, setMax] = useState(20);
-  var [clips, setClips] = useState(null);      // word -> url, or null
+  var [clips, setClips] = useState(null);      // word -> samples
   var [n, setN] = useState(null);
   var [typed, setTyped] = useState("");
   var [result, setResult] = useState(null);    // "right" | "wrong" | null
   var [streak, setStreak] = useState(0);
   var [failed, setFailed] = useState(false);
   var [tries, setTries] = useState(0);
-  var player = useRef(null), run = useRef(0);
+  var player = useRef(null), made = useRef(null);
   var [round, setRound] = useState(0);         // restarts the animation each answer
 
   // A number can be asked only if every word of it has a recording.
@@ -266,32 +346,35 @@ function Numbers({ recordings, duck }) {
   useEffect(function () {
     var dead = false;
     setFailed(false);
-    recordings(Object.keys(MD5)).then(function (have) {
+    loadNumberWords().then(function (have) {
       if (dead) return;
       var first = draw(max, have);
-      setClips(have); setN(first); setFailed(first === null);
+      setClips(Object.assign({}, have)); setN(first); setFailed(first === null);
     }, function () { if (!dead) setFailed(true); });
-    return function () { dead = true; run.current++; if (player.current) player.current.pause(); };
+    return function () {
+      dead = true;
+      if (player.current) player.current.pause();
+      if (made.current) URL.revokeObjectURL(made.current);
+      made.current = null;
+    };
   }, [tries]);
 
   var say = function (value) {
     if (!clips || value === null) return;
     if (!player.current) player.current = new Audio();
-    var a = player.current, mine = ++run.current;
-    var list = numberWords(value), i = 0;
+    var a = player.current;
+    var parts = numberWords(value).map(function (w) { return clips[w]; });
+    if (!parts.every(Boolean)) { setFailed(true); return; }
     setFailed(false);
+    a.pause();
+    if (made.current) URL.revokeObjectURL(made.current);
+    made.current = URL.createObjectURL(joined(parts));
     duck(true);
-    var next = function () {
-      if (mine !== run.current) return;
-      if (i >= list.length) { duck(false); return; }
-      var word = list[i++];
-      a.onended = next;
-      a.onerror = function () { if (mine === run.current) { duck(false); setFailed(true); } };
-      a.src = playable(word, clips[word]);
-      var p = a.play();
-      if (p && p.catch) p.catch(function (e) { if (mine === run.current && e.name !== "AbortError") setFailed(true); });
-    };
-    next();
+    a.onended = function () { duck(false); };
+    a.onerror = function () { duck(false); setFailed(true); };
+    a.src = made.current;
+    var p = a.play();
+    if (p && p.catch) p.catch(function (e) { duck(false); if (e.name !== "AbortError") setFailed(true); });
   };
   // Choosing a range or moving on plays the new number; the entry box is left
   // alone so the phone keyboard doesn't jump up over the buttons.
@@ -476,7 +559,7 @@ export default function Games({ game, vocab, within, recordings, onBack }) {
             {picked.own} of yours{words.length > picked.own ? " + " + (words.length - picked.own) + " common words" : ""}</span>}
         </label>
       )}
-      {game === "numbers" ? <Numbers recordings={recordings} duck={tune.duck} />
+      {game === "numbers" ? <Numbers duck={tune.duck} />
         : game === "colours" ? <Colours recordings={recordings} duck={tune.duck} />
         : game === "munch" ? <Muncher />
         : game === "blaster" ? <Blaster />
