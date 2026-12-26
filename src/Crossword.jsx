@@ -115,6 +115,21 @@ export default function Crossword({ words }) {
     var t = Object.assign({}, typed); t[k] = yo(ch); setTyped(t); setChecked(false);
     if (sel.i < cur.keys.length - 1) setSel({ word: sel.word, i: sel.i + 1 });
   };
+  // A letter typed wrong moves the cursor on, so Reveal puts right the first
+  // wrong letter of the word before it opens an empty square. A square the
+  // reader has tapped comes first.
+  var reveal = function () {
+    var needs = function (i) { return typed[cur.keys[i]] !== p.cells[cur.keys[i]].ch; };
+    var all = cur.keys.map(function (k, i) { return i; }).filter(needs);
+    if (!all.length) return;
+    var wrong = all.filter(function (i) { return typed[cur.keys[i]]; });
+    var i = sel.tapped && needs(sel.i) ? sel.i : wrong.length ? wrong[0] : needs(sel.i) ? sel.i : all[0];
+    var k = cur.keys[i], t = Object.assign({}, typed);
+    t[k] = p.cells[k].ch; setTyped(t); setChecked(false);
+    // On to the next square still to be filled in.
+    var next = all.filter(function (n) { return n > i; })[0];
+    setSel({ word: sel.word, i: next === undefined ? i : next });
+  };
   var erase = function () {
     var i = !typed[cur.keys[sel.i]] && sel.i > 0 ? sel.i - 1 : sel.i;
     var t = Object.assign({}, typed); delete t[cur.keys[i]]; setTyped(t); setSel({ word: sel.word, i: i }); setChecked(false);
@@ -122,7 +137,7 @@ export default function Crossword({ words }) {
   // Tapping a crossing a second time turns to the other word.
   var tap = function (k) {
     var here = [];
-    p.words.forEach(function (w, n) { var i = w.keys.indexOf(k); if (i !== -1) here.push({ word: n, i: i }); });
+    p.words.forEach(function (w, n) { var i = w.keys.indexOf(k); if (i !== -1) here.push({ word: n, i: i, tapped: true }); });
     var same = here.filter(function (h) { return h.word === sel.word; })[0];
     var other = here.filter(function (h) { return h.word !== sel.word; })[0];
     if (same && same.i === sel.i && other) setSel(other);
@@ -189,7 +204,7 @@ export default function Crossword({ words }) {
           setChecked(true);
           if (Object.keys(typed).some(function (k) { return typed[k] !== p.cells[k].ch; })) cheer(false);
         }}>Check</button>
-        <button style={wide} onClick={function () { var k = cur.keys[sel.i]; type(p.cells[k].ch); }}>Reveal letter</button>
+        <button style={wide} onClick={reveal}>Reveal letter</button>
         <button style={wide} onClick={fresh}>New puzzle</button>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16, width: "100%" }}>{clueList(false)}{clueList(true)}</div>

@@ -17,6 +17,21 @@ import Muncher from "./Muncher.jsx";
 var ABC = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя".split("");
 var LIVES = 6;
 
+// A dictionary meaning cut down to a clue: senses marked as old or rare go when
+// a plain one is left, and only whole senses are kept, never half a word.
+var RARE = /\((?:[^)]*[\s,])?(?:dated|archaic|obsolete|historical|rare|dialectal|regional|poetic)\b[^)]*\)/i;
+export function plainClue(en) {
+  var seen = {};
+  var all = String(en || "").split(/;\s*(?![^(]*\))/).map(function (s) { return s.trim(); })
+    .filter(function (s) { var k = s.toLowerCase(); if (!s || seen[k]) return false; seen[k] = true; return true; });
+  var plain = all.filter(function (s) { return !RARE.test(s); });
+  if (plain.length) all = plain;
+  var out = all[0] || "";
+  if (out.length > 90) return out.slice(0, 90).replace(/[\s,(]+\S*$/, "") + "…";
+  for (var i = 1; i < all.length && (out + "; " + all[i]).length <= 90; i++) out += "; " + all[i];
+  return out;
+}
+
 export function gameWords(vocab) {
   var seen = {}, out = [];
   (vocab || []).forEach(function (v) {
@@ -24,7 +39,7 @@ export function gameWords(vocab) {
     if (!/^[а-яё]{3,14}$/.test(ru) || !v.en || seen[ru]) return;
     seen[ru] = true;
     var def = String(v.definitionRu || v.definition || "");
-    out.push({ ru: ru, en: String(v.en).slice(0, 140),
+    out.push({ ru: ru, en: plainClue(v.en), wordy: String(v.en).length > 90 || RARE.test(v.en),
       // A Russian definition, where one was saved and it doesn't give the word away.
       def: /[а-яё]/i.test(def) && def.toLowerCase().indexOf(ru) === -1 ? def.slice(0, 200) : "" });
   });
@@ -418,6 +433,10 @@ export default function Games({ game, vocab, within, recordings, onBack }) {
     var fits = function (w) { return game !== "wordle" || w.ru.length === 5; };
     var words = gameWords(mine).filter(fits), own = words.length, seen = {};
     words.forEach(function (w) { seen[w.ru] = true; });
+    // A long dictionary entry gives way to the common-word list's short meaning.
+    var short = {};
+    common.forEach(function (e) { short[e[1]] = e[2]; });
+    words = words.map(function (w) { return w.wordy && short[w.ru] ? Object.assign({}, w, { en: plainClue(short[w.ru]) }) : w; });
     if (own < ENOUGH[game]) {
       var spare = common.filter(function (e) { return e[0] <= (top || 5000) && !seen[e[1]]; })
         .map(function (e) { return { ru: e[1], en: e[2], def: "" }; }).filter(fits);
