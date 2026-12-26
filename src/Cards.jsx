@@ -164,6 +164,7 @@ export function Durak() {
       </div>
       <details style={{ fontSize: 13, color: "rgba(0,0,0,.65)", textAlign: "left" }}>
         <summary lang="en">How to play</summary>
+        <p lang="en"><b>The letters on the cards:</b> <span lang="ru">В (валет)</span> = Jack · <span lang="ru">Д (дама)</span> = Queen · <span lang="ru">К (король)</span> = King · <span lang="ru">Т (туз)</span> = Ace</p>
         <p lang="en">Get rid of your cards. Beat each attack with a higher card of the same suit, or with a trump (козырь). The attacker may add cards whose rank is already on the table. «Беру» takes the cards, «Бито» ends a beaten attack. Whoever is left holding cards once the deck is gone is the дурак.</p>
       </details>
     </div>
@@ -256,7 +257,8 @@ export function Ochko() {
       </div>
       <details style={{ fontSize: 13, color: "rgba(0,0,0,.65)", textAlign: "left" }}>
         <summary lang="en">How to play</summary>
-        <p lang="en">Get closer to 21 than the banker without going over. Валет is 2, дама 3, король 4, туз 11, the rest their number. «Ещё» takes a card, «Хватит» stands. The banker draws to 17 and wins ties. Two aces, золотое очко, win outright.</p>
+        <p lang="en"><b>The letters on the cards:</b> <span lang="ru">В (валет)</span> = Jack · <span lang="ru">Д (дама)</span> = Queen · <span lang="ru">К (король)</span> = King · <span lang="ru">Т (туз)</span> = Ace</p>
+        <p lang="en">Get closer to 21 than the banker without going over. In очко the Jack (В) counts 2, Queen (Д) 3, King (К) 4, Ace (Т) 11, and the rest their number. «Ещё» takes a card, «Хватит» stands. The banker draws to 17 and wins ties. Two aces, золотое очко, win outright.</p>
       </details>
     </div>
   );
