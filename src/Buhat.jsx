@@ -65,7 +65,6 @@ export default function Buhat() {
   var [ready, setReady] = useState(false);
   var [on, setOn] = useState(false);
   var [plan, setPlan] = useState(false);
-  var [english, setEnglish] = useState(true);
   var [hud, setHud] = useState(null);
   var [fx, cheer] = useCheer(true);
   var fighting = !!(hud && hud.mode === "fight");
@@ -183,7 +182,6 @@ export default function Buhat() {
     if (game.current.mode !== "walk" || game.current.time > 0) game.current = rules.begin(town.current);
     setOn(true); tune.stop(); tune.start();
   };
-  var both = function (words) { return <><span lang="ru">{words[0]}</span>{english && <span style={{ display: "block", fontSize: 11, opacity: .7 }}>{words[1]}</span>}</>; };
   var done = hud && (hud.mode === "won" || hud.mode === "lost");
 
   return (
@@ -196,7 +194,7 @@ export default function Buhat() {
         <canvas ref={canvas} width={W} height={H} onPointerDown={point} role="img" aria-label={fighting ? "A gopnik with his fists up" : "The street ahead of you"}
           style={{ width: "100%", height: "100%", display: "block", imageRendering: "pixelated", cursor: "crosshair", touchAction: "manipulation" }} />
         <div ref={bubble} style={{ display: "none", position: "absolute", transform: "translate(-50%,-100%)", background: "#fff", color: "#111", border: "2px solid #111", padding: "4px 9px", fontSize: 15, fontWeight: 600, lineHeight: 1.25, pointerEvents: "none", width: "max-content", maxWidth: "66%", boxSizing: "border-box" }}>
-          {hud && hud.speech && both(hud.speech)}
+          {hud && hud.speech && <span lang="ru">{hud.speech}</span>}
         </div>
         {fighting && (
           <div style={{ position: "absolute", left: "25%", right: "25%", bottom: 6, height: 8, background: "rgba(0,0,0,.6)", border: "1px solid #fff" }} role="meter" aria-label="Gopnik's health" aria-valuenow={Math.round(hud.foe)}>
@@ -205,7 +203,7 @@ export default function Buhat() {
         )}
         {!on && (
           <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: "rgba(10,12,30,.62)", color: "#fff", padding: 14 }}>
-            {done ? <div style={{ fontSize: 20 }}>{both(hud.note)}</div> : <div lang="ru" style={{ fontSize: 34, fontWeight: 700 }}>Бухать</div>}
+            {done ? <div style={{ fontSize: 20 }}><span lang="ru">{hud.note}</span></div> : <div lang="ru" style={{ fontSize: 34, fontWeight: 700 }}>Бухать</div>}
             {hud && hud.mode === "won" && <div lang="ru">Очки: <b>{hud.score.toLocaleString("ru-RU")}</b></div>}
             <button style={Object.assign({}, btn, { fontSize: 18, padding: "11px 26px" })} disabled={!ready} onClick={start}>{!ready ? "Загрузка…" : done ? "Ещё раз" : "Старт"}</button>
           </div>
@@ -219,12 +217,12 @@ export default function Buhat() {
           <Bar ru="Силы" en="Strength left to walk" value={Math.min(100, hud.fuel / rules.STRIDE * 100)} colour="#e8a317" />
         </div>
       )}
-      <div role="status" style={{ minHeight: english ? 42 : 26, margin: "8px 0", fontSize: 16 }}>{hud && !done && both(hud.note)}</div>
+      <div role="status" lang="ru" style={{ minHeight: 26, margin: "8px 0", fontSize: 16 }}>{hud && !done && hud.note}</div>
       {fighting ? (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
-          <button style={dark} onPointerDown={act(function (g) { rules.punch(g, "L"); })}>👊 {both(["Слева", "Left"])}</button>
-          <button style={btn} onPointerDown={act(rules.block)}>🛡 {both(["Блок", "Block"])}</button>
-          <button style={dark} onPointerDown={act(function (g) { rules.punch(g, "R"); })}>👊 {both(["Справа", "Right"])}</button>
+          <button style={dark} onPointerDown={act(function (g) { rules.punch(g, "L"); })}>👊 <span lang="ru">Слева</span></button>
+          <button style={btn} onPointerDown={act(rules.block)}>🛡 <span lang="ru">Блок</span></button>
+          <button style={dark} onPointerDown={act(function (g) { rules.punch(g, "R"); })}>👊 <span lang="ru">Справа</span></button>
         </div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr 1fr", gap: 6 }}>
@@ -234,15 +232,14 @@ export default function Buhat() {
         </div>
       )}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 6 }}>
-        <button style={Object.assign({}, btn, { background: "#dfeaf2" }, hud && !hud.glasses ? { opacity: .45 } : null)} disabled={!playing || !hud || !hud.glasses} onClick={act(rules.drink)}>🥃 {both(["Выпить (" + (hud ? hud.glasses : 0) + ")", "Drink"])}</button>
+        <button style={Object.assign({}, btn, { background: "#dfeaf2" }, hud && !hud.glasses ? { opacity: .45 } : null)} disabled={!playing || !hud || !hud.glasses} onClick={act(rules.drink)}>🥃 <span lang="ru">Выпить ({hud ? hud.glasses : 0})</span></button>
         {hud && hud.kiosk && !fighting
-          ? <button style={Object.assign({}, btn, { background: "#ffe08a" })} disabled={!playing} onClick={act(rules.buy)}>🍾 {both(["Купить водку: " + rules.PRICE + " ₽", "Buy a bottle, five glasses"])}</button>
-          : <button style={btn} disabled={!playing || fighting} onClick={function () { held.current = {}; setPlan(true); }}>🗺 {both(["Карта", "Map"])}</button>}
-        <button style={Object.assign({}, btn, hud && hud.ask ? { background: "#d5ecd8" } : { opacity: .45 })} disabled={!playing || !hud || !hud.ask} onClick={act(function (g) { rules.ask(g, "theatre"); })}>💬 {both(["Где Большой театр?", "Where is the Bolshoi?"])}</button>
-        <button style={Object.assign({}, btn, hud && hud.ask ? { background: "#d5ecd8" } : { opacity: .45 })} disabled={!playing || !hud || !hud.ask} onClick={act(function (g) { rules.ask(g, "vodka"); })}>💬 {both(["Где водка?", "Where is the vodka?"])}</button>
+          ? <button style={Object.assign({}, btn, { background: "#ffe08a" })} disabled={!playing} onClick={act(rules.buy)}>🍾 <span lang="ru">Купить водку: {rules.PRICE} ₽</span></button>
+          : <button style={btn} disabled={!playing || fighting} onClick={function () { held.current = {}; setPlan(true); }}>🗺 <span lang="ru">Карта</span></button>}
+        <button style={Object.assign({}, btn, hud && hud.ask ? { background: "#d5ecd8" } : { opacity: .45 })} disabled={!playing || !hud || !hud.ask} onClick={act(function (g) { rules.ask(g, "theatre"); })}>💬 <span lang="ru">Где Большой театр?</span></button>
+        <button style={Object.assign({}, btn, hud && hud.ask ? { background: "#d5ecd8" } : { opacity: .45 })} disabled={!playing || !hud || !hud.ask} onClick={act(function (g) { rules.ask(g, "vodka"); })}>💬 <span lang="ru">Где водка?</span></button>
       </div>
-      <button style={{ background: "none", border: "none", textDecoration: "underline", cursor: "pointer", fontSize: 13, color: "#000", marginTop: 10 }} onClick={function () { setEnglish(!english); }}>{english ? "Hide English" : "Show English"}</button>
-      {tune.button}
+      <div style={{ marginTop: 10 }}>{tune.button}</div>
       <details style={{ fontSize: 13, color: "rgba(0,0,0,.7)", textAlign: "left" }}>
         <summary>How to play</summary>
         <p>Walk from Red Square to the Bolshoi Theatre. Your legs only work on vodka: each glass is good for about {rules.STRIDE} metres, heals you and makes you faster, but blurs your eyes. Run out with nothing left to drink and it's over.</p>
