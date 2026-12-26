@@ -25010,8 +25010,8 @@ quizMode ? (
                   {(targetLang === "en" ? [
                     { key: "wordsEn", h: "English words read", sub: "words read while studying English, counted as each paragraph scrolls past", unit: "words" },
                   ] : [
-                    { key: "reviewed", h: "Cards reviewed", sub: "right answers in vocabulary review (until 28 October 2026 every answer counted)", unit: "cards" },
                     { key: "words", h: "Words read", sub: "Russian words read, counted as you go — a short story counts what it is, and so does a novel", unit: "words" },
+                    { key: "reviewed", h: "Cards reviewed", sub: "right answers in vocabulary review (until 28 October 2026 every answer counted)", unit: "cards" },
                     { key: "drills", h: "Case drills right", sub: "every right answer in a case drill, from any book", unit: "right answers" },
                     { key: "decl", h: "Declensions right", sub: "every noun put in the right case and number in declension practice", unit: "right answers" },
                     { key: "conj", h: "Conjugations right", sub: "every verb form typed right in conjugation practice", unit: "right answers" },
@@ -25022,9 +25022,7 @@ quizMode ? (
                     { key: "clockRight", h: "Clock times right", sub: "every time put right in clock practice, as digits or in words", unit: "right answers" },
                     { key: "fracRight", h: "Fractions right", sub: "every fraction written right in words in fractions practice", unit: "right answers" },
                     { key: "exRight", h: "Course exercises right", sub: "course exercises and exam questions answered right, each counted the first time it is right", unit: "right answers" },
-                    { key: "bookRight", h: "Chapter exercises right", sub: "right first answers in a book chapter's own case and reading exercises", unit: "right answers" },
                     { key: "verbsRight", h: "Verb quiz right", sub: "right first answers in the Grammar tab's verb quiz", unit: "right answers" },
-                    { key: "songs", h: "Songs listened to", sub: "different songs played in the Music tab — each song counts once", unit: "songs" },
                     { key: "courses", h: "Courses completed", sub: "courses finished in the Courses tab — the exam passed, or every section done where there is no exam", unit: "courses" },
                   ]).map(function(col){
                     var rows = boards[col.key] || [];
