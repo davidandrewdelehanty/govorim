@@ -17904,6 +17904,24 @@ quizMode ? (
     );
   };
 
+  // Home, from the name at the top of the page or from the house in the corner
+  // of the reader. Resets all the state that defines "where you are" so the
+  // user lands on the library. `chapters` is kept, so the resume button there
+  // still goes straight back in. On a phone the document itself is what
+  // scrolls, so without the last line the library would open half way down.
+  function goHome() {
+    setMode("read");
+    setStarted(false);
+    setMsgs([]);
+    setGramTopicId("");
+    setGramLevel("");
+    setGramSearch("");
+    setShowVP(false);
+    setTab("chat");
+    stopTTS();
+    requestAnimationFrame(function(){ window.scrollTo(0, 0); });
+  }
+
   return (
     <>
       <style>{`
@@ -18540,6 +18558,13 @@ quizMode ? (
           min-width:38px;text-align:center}
         .chap-dock-n .of{color:var(--ink-3)}
         @media(max-width:700px){ .chap-dock{right:12px;bottom:88px} }
+        .chap-dock-b.home{display:none}
+        .chap-dock.only-home{display:none}
+        @media(max-width:900px){
+          .chap-dock-b.home{display:flex;align-items:center;justify-content:center;min-width:40px;min-height:36px;padding:4px 9px}
+          .chap-dock-b.home:not(:last-child){border-right:1px solid var(--rule);border-radius:999px 0 0 999px}
+          .chap-dock.only-home{display:flex}
+        }
         @media print{ .chap-dock{display:none} }
         /* Turning the page is the ordinary move, so it is the one drawn as a
            button rather than as a link. */
@@ -24817,22 +24842,7 @@ quizMode ? (
             role="button"
             tabIndex={0}
             title="Back to home"
-            onClick={function(){
-              // Reset all the state that defines "where you are" so the user
-              // lands on the library. There used to be a Read / Grammar picker
-              // in front of it; with grammar switched off it was a page with
-              // one button, so home is the library now. `chapters` is kept,
-              // so the resume button there still goes straight back in.
-              setMode("read");
-              setStarted(false);
-              setMsgs([]);
-              setGramTopicId("");
-              setGramLevel("");
-              setGramSearch("");
-              setShowVP(false);
-              setTab("chat");
-              stopTTS();
-            }}
+            onClick={goHome}
             onKeyDown={function(e){ if (e.key === "Enter" || e.key === " ") { e.currentTarget.click(); } }}
             style={{cursor:"pointer"}}>
             <span className="lru">{SITE_NAME}</span><span className="lsub">{SITE_TAGLINE}</span>
@@ -28130,8 +28140,19 @@ quizMode ? (
 
                     {/* Always within reach: the next chapter, in the corner,
                         while the one at the foot of the text is off screen. */}
-                    {lview === "read" && chapters.length > 1 && !footSeen && !annTool && (
-                      <div className="chap-dock" aria-label="Move between chapters">
+                    {!annTool && (function(){
+                      var arrows = lview === "read" && chapters.length > 1 && !footSeen;
+                      return (
+                      <div className={"chap-dock" + (arrows ? "" : " only-home")} aria-label="Move around the book">
+                        {/* Phones only: there the header scrolls away with the page. */}
+                        <button type="button" className="chap-dock-b home" title="Back to home" aria-label="Back to home"
+                          onClick={goHome}>
+                          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+                            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M3.5 11.5 12 4l8.5 7.5M6 9.8V20h12V9.8M10 20v-5.5h4V20" />
+                          </svg>
+                        </button>
+                        {arrows && (<>
                         <button type="button" className="chap-dock-b" disabled={loading || cidx <= 0}
                           title={cidx > 0 ? ("Previous: " + neighbourName(cidx - 1)) : "This is the first"}
                           onClick={function(){ if (cidx > 0) navLit(cidx - 1); }}>‹</button>
@@ -28139,8 +28160,10 @@ quizMode ? (
                         <button type="button" className="chap-dock-b next" disabled={loading || cidx >= chapters.length - 1}
                           title={cidx < chapters.length - 1 ? ("Next: " + neighbourName(cidx + 1)) : "This is the last"}
                           onClick={function(){ if (cidx < chapters.length - 1) navLit(cidx + 1); }}>›</button>
+                        </>)}
                       </div>
-                    )}
+                      );
+                    })()}
                     {/* Floating audio player — always visible at bottom of viewport
                         while reading. In TTS mode plays sentence-by-sentence via
                         Azure Dmitry. In Audiobook mode (when the book has an
