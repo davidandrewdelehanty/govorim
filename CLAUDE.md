@@ -61,6 +61,12 @@ chooses what to render, and every gated route re-checks the session server-side.
 
 ## Working agreements
 
+- **Never change a book's paragraph or chapter count by accident.** Jump points,
+  English lines, footnotes, videos and readers' saved places are all stored by
+  paragraph or chapter number. After editing any FB2, run
+  `python3 tools/rekey_paras.py <commit before> --check`; re-number with `--write`,
+  and undo anything that changes the chapters.
+
 - **Dave does not test locally.** Do not hand him `npm run dev` or `npm run build`
   as a verification step — he pushes and tests on govorim.dev. Vercel runs
   `prebuild` (the books manifest) and `vite build` itself, so a local build only

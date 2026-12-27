@@ -21,6 +21,7 @@
 // userIdFor), so a rebuilt account lands back on its own vocabulary.
 // Accounts made under the old Clerk setup have their data under the old
 // Clerk user id; /api/admin/import-userdata copies such a prefix across.
+import { mergePlace } from "../lib/place.js";
 import COURSE_OUTLINE from "../src/courses-outline.js";
 import { mergeCourseProg } from "../src/courses.js";
 import { siteName, isPublicSite } from "../lib/site.js";
@@ -869,8 +870,8 @@ export default async function handler(req, res) {
         const merged = (existing && typeof existing === "object" && !Array.isArray(existing)) ? existing : {};
         for (const k of Object.keys(progress)) {
           const inc = progress[k];
-          const cur = merged[k];
-          if (!cur || ((inc && inc.lastRead) || 0) >= ((cur && cur.lastRead) || 0)) merged[k] = inc;
+          // Newer wins for where they are; the furthest reached is kept (lib/place.js).
+          merged[k] = mergePlace(merged[k], inc);
         }
         await r2Put(userId, "progress", merged);
         return res.status(200).json({ ok: true });

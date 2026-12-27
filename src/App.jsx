@@ -23,6 +23,7 @@ import IMAGE_MAP from "./image-map.json";
 import COURSE_PICS from "./course-pictures.json";
 import { alignBook, parseCues } from "./ownsync.js";
 import { readingClock, wordsPerParagraph } from "./follow.js";
+import { mergePlace, placeOfWord } from "../lib/place.js";
 // The numeral tables of the DLI Grammar Reference Book, Lessons 70–72, as printed.
 var DLI_NUM_TABLES = [
   ["один, одна (Lesson 70)", [["Nom.", "один самолёт", "одна рота"], ["Gen.", "одного самолёта", "одной роты"], ["Dat.", "одному самолёту", "одной роте"],
@@ -6281,7 +6282,7 @@ export default function App() {
     lastSeen.current = off || 0;
     writeProgressMap(function(all) {
       if (!all[key]) return all;
-      all[key] = Object.assign({}, all[key], { far: { cidx: ci, off: off || 0, at: Date.now() } });
+      all[key] = Object.assign({}, all[key], { far: { cidx: ci, off: off || 0, at: Date.now(), set: true } });
       return all;
     });
   };
@@ -7590,7 +7591,7 @@ export default function App() {
     } catch (e) {}
     lastSeen.current = 0;
     return writeProgressMap(function(all) {
-      if (all[key]) all[key] = Object.assign({}, all[key], { cidx: 0, pidx: 0, sec: 0, far: null, lastRead: Date.now() });
+      if (all[key]) all[key] = Object.assign({}, all[key], { cidx: 0, pidx: 0, sec: 0, far: null, resetAt: Date.now(), lastRead: Date.now() });
       return all;
     });
   };
@@ -7701,6 +7702,11 @@ export default function App() {
         if (!far || ci > (far.cidx || 0) || (ci === (far.cidx || 0) && pi > (far.pidx || 0))) {
           far = { cidx: ci, pidx: pi, at: Date.now() };
         }
+      } else if (far && far.set) {
+        // The reader put the place here themselves: it goes on from here with
+        // the page, not back to the furthest they had ever been.
+        var seen = lastSeenCh.current === ci ? lastSeen.current : 0;
+        if (ci > (far.cidx || 0) || (ci === (far.cidx || 0) && seen > (far.off || 0))) far = { cidx: ci, off: seen, at: Date.now(), set: true };
       } else if (mark && (!far || wordsBefore(mark.cidx, mark.off || 0) > wordsBefore(far.cidx || 0, far.off || 0))) {
         far = { cidx: mark.cidx, off: mark.off || 0, at: Date.now() };
       }
@@ -7727,6 +7733,7 @@ export default function App() {
         wordsRead: wordsRead || 0,
       };
       if (prev.rereadAt) all[key].rereadAt = prev.rereadAt;
+      if (prev.resetAt) all[key].resetAt = prev.resetAt;
       await storage.set(BOOK_PROGRESS, JSON.stringify(all));
       setProgressMap(all);
     } catch(e) {}
@@ -8765,16 +8772,23 @@ export default function App() {
   var caughtUp = useRef("");
   useEffect(function() {
     if (!started || !isLit || !chapters.length) return;
-    if (cidx !== 0 || pidx !== 0) return;
     var k = bookKey(bookMeta);
     if (!k || caughtUp.current === k) return;
-    var rec = progressMap[k];
-    if (!rec) return;
-    if ((rec.totalChapters || 0) && (rec.totalChapters !== chapters.length)) return;
-    if (!(rec.cidx > 0 || rec.pidx > 0)) return;
+    if (me && !syncedFromServer) return;                // the account's answer is still coming
+    if (cidx !== 0 || pidx !== 0 || srcJumpPending(bookMeta)) return;
+    var col = document.querySelector(".lit-left");
+    if ((window.pageYOffset || 0) > 300 || (col && col.scrollTop > 300)) return;
+    var rec = progressMap[k] || null;
+    if (rec && rec.removed) return;
+    if (rec && rec.totalChapters && rec.totalChapters !== chapters.length) return;
+    if (finishedNotReread(bookMeta)) return;
     caughtUp.current = k;
-    startLit(rec.cidx || 0, chapters, bookMeta, rec.pidx || 0);
-  }, [progressMap, started, isLit, chapters.length, bookMeta.title, cidx, pidx]);
+    var to = bookMeta.isBible ? (rec && rec.cidx > 0 ? { cidx: rec.cidx, off: 0 } : null) : furthestPlace(bookMeta, rec, chapters);
+    if (!to || !(to.cidx > 0 || (to.off || 0) > 1500)) return;
+    if (to.off > 0) requestSrcJump(to.off, bookMeta, true);
+    startLit(to.cidx, chapters, bookMeta, 0);
+    setJumpTick(function(n){ return n + 1; });
+  }, [progressMap, started, isLit, chapters.length, bookMeta.title, cidx, pidx, me && me.email, syncedFromServer]);
 
   // Plant the reading mark once the book is actually on the page.
   //
@@ -10051,9 +10065,9 @@ export default function App() {
           } catch (e4) {}
           var mergedProg = Object.assign({}, stored);
           Object.keys(srvProg).forEach(function(k) {
-            var sv = srvProg[k], lc = mergedProg[k];
+            var sv = srvProg[k];
             if (!sv || typeof sv !== "object") return;
-            if (!lc || ((sv.lastRead || 0) > (lc.lastRead || 0))) mergedProg[k] = sv;
+            mergedProg[k] = mergePlace(mergedProg[k], sv);
           });
           try { await storage.set(BOOK_PROGRESS, JSON.stringify(mergedProg)); } catch (e5) {}
           setProgressMap(mergedProg);
@@ -13917,15 +13931,38 @@ export default function App() {
   // the search box. Recomputed only when the catalogue itself changes.
   var lenBands = useMemo(function(){ return lengthBands(presetBooks); }, [presetBooks]);
 
-  var loadBookProgress = async function(meta, nowTotal) {
+  // The furthest place known for a book: the saved one, or the one worked out
+  // from the words already counted in it, whichever is further on. The count
+  // follows the account and never goes down, so it still knows where a reader
+  // had got to when the saved place itself has been lost.
+  var furthestPlace = function(meta, entry, chs) {
+    var far = (entry && entry.far && typeof entry.far.cidx === "number" && entry.far.cidx < chs.length) ? entry.far : null;
+    if (!far && entry && entry.cidx > 0) far = { cidx: entry.cidx, off: 0 };
+    if (meta.isBible || meta.lang === "en" || (entry && entry.rereadAt) || (far && far.set)) return far;
+    var pin = bookmarkMap[bookKey(meta)];
+    if (pin && far && pin.cidx === far.cidx && Math.abs((pin.off || 0) - (far.off || 0)) < 1500) return far;
+    var wk = workKey(meta), round = Number(readPaid.current["round:" + wk]) || 0;
+    var paid = Number(readPaid.current[round ? wk + "@" + (round + 1) : wk]) || 0;
+    if (paid < 300) return far;
+    var at = placeOfWord(chs, paid);
+    if (!at) return far;
+    // A screenful behind is the same place.
+    if (far && (at.cidx < far.cidx || (at.cidx === far.cidx && at.off < (far.off || 0) + 1500))) return far;
+    return at;
+  };
+
+  var loadBookProgress = async function(meta, nowTotal, chs) {
     var key = bookKey(meta);
     if (!key) return null;
     try {
       var r = await storage.get(BOOK_PROGRESS);
-      if (!r) return null;
-      var all = JSON.parse(r.value) || {};
+      var all = r ? (JSON.parse(r.value) || {}) : {};
       var entry = all[key];
-      if (!entry || entry.removed) return null;
+      if (entry && entry.removed) return null;
+      if (!entry) {
+        var known = chs && !finishedNotReread(meta) ? furthestPlace(meta, null, chs) : null;
+        return known ? { cidx: known.cidx, pidx: 0, off: known.off || 0 } : null;
+      }
       var was = entry.totalChapters || 0;
       if (was && nowTotal && was !== nowTotal) return null;
       // A book marked as read opens at its first page. The place saved while
@@ -13963,7 +14000,7 @@ export default function App() {
       // furthest the reader reached, not the last place they happened to be
       // looking at — those differ every time somebody turns back a chapter
       // and then closes the tab.
-      var far = entry.far;
+      var far = chs ? furthestPlace(meta, entry, chs) : entry.far;
       if (far && typeof far.cidx === "number" && (!nowTotal || far.cidx < nowTotal)) {
         return { cidx: far.cidx, pidx: 0, off: far.off || 0 };
       }
@@ -14482,7 +14519,7 @@ export default function App() {
         } catch(e) { console.log("Failed to track upload:", e); }
       }
       // Resume from saved progress if this exact book has been opened before.
-      var savedProg = await loadBookProgress(meta, chs.length);
+      var savedProg = await loadBookProgress(meta, chs.length, chs);
       var startCi = savedProg ? savedProg.cidx : 0;
       var startPi = savedProg ? savedProg.pidx : 0;
       // Land on the paragraph, not merely in the chapter.
