@@ -9318,6 +9318,14 @@ export default function App() {
     var wide = Math.max(18, Math.min(62, lens[Math.floor((lens.length - 1) * 0.92)]));
     return { book: !playOn && idx.length > paras.length * 0.6, half: (wide * 0.29).toFixed(2) + "rem" };
   }, [chapters, cidx, playOn]);
+  // Which printed page this is set as. A play and a book of verse have faces of
+  // their own; a skazka gets the embroidered page, and everything else that is
+  // read as running text — novels, stories, history, textbooks, articles — the
+  // page of a collected works.
+  var taleOn = !!(bookMeta && !playOn && !singlePageMode && bookMeta.lang !== "en" &&
+    (bookMeta.category === "Fairytales" || /^(Сказка об? |Волшебные сказки)/.test(bookMeta.title || "")));
+  var printOn = !!(bookMeta && !playOn && !taleOn && !singlePageMode && !verseShape.book);
+  var pageCls = playOn ? " playbook" : taleOn ? " talebook" : verseShape.book ? " versebook" : printOn ? " printbook" : "";
   var playNames = useMemo(function() {
     if (!playOn) return null;
     return playSpeakerNames((chapters || []).map(function(c){ return chapterParagraphs(c.text); }));
@@ -16693,6 +16701,7 @@ export default function App() {
         );
       });
     };
+    var talePut = false;   // the chapter's opening letter has been set
     var epiAt = epigraphMap(bookMeta && bookMeta.filename, cidx, curChapter) || {};
     var epiClass = function(e) {
       return "pepi pepi-" + e.k + (e.first ? " first" : "") + (e.last ? " last" : "") +
@@ -16878,6 +16887,22 @@ export default function App() {
           : singlePageMode ? "0.35em"
           : (bookMeta && bookMeta.filename && bookMeta.filename.indexOf("негин") !== -1 ? "0.1em"
           : (isTight ? "0.15em" : "1.2em"))};
+        // An ordinary paragraph of running text, set as a printed page sets it:
+        // an indent and no gap. Scripture keeps its verse-by-verse spacing, a
+        // textbook a little air between its numbered lines.
+        var plain = (printOn || taleOn) && !epi && !playKind && !isVerse && !isBookTitle && !isByline &&
+          !isSub && !isTight && !isBibleView && !bibleChapterMark && !(isTextbook && isArg);
+        var isBreak = plain && /^[\s*\u2022\u2014\u2013\u2026.\u2042_-]{1,12}$/.test(paraText);
+        if (plain) {
+          var vAt = (curChapter && curChapter.verseIdx) || [];
+          pMargin = isBreak ? {} : { marginBottom: vAt.indexOf(entry.chIdx + 1) !== -1 ? "0.9em" : isTextbook ? "0.45em" : 0 };
+        }
+        // The big letter a tale opens on: the first paragraph of the chapter,
+        // when it does begin with a word and not a dash or a quotation mark.
+        var openTale = plain && taleOn && pidx === 0 && !isBreak && !talePut && !!(para[0] && para[0].isRu) && paraText.length > 60;
+        if (plain && !isBreak) talePut = true;
+        var plainCls = !plain ? undefined : isBreak ? "pbreak"
+          : "ptext" + (jumpBtn || bmBtn ? " marked" : "") + (openTale ? " popen" : "");
         var ruBody = (function(){
               // A play line. The speaker's name is set apart and does not open a
               // definition (it is a name, not vocabulary); the printed stop after
@@ -16996,7 +17021,12 @@ export default function App() {
                       data-rw-start={tk.start}
                       data-rw-end={tk.end}
                       onClick={clickReg}
-                      title={noAIMode ? "Click to read from here" : "Click for a definition"}>{accented(tk.text)}</span>
+                      title={noAIMode ? "Click to read from here" : "Click for a definition"}>{(function(){
+                        var w = accented(tk.text);
+                        if (!openTale || i !== 0) return w;
+                        var k = w.charAt(1) === "\u0301" ? 2 : 1;
+                        return [<span key="c" className="pcap">{w.slice(0, k)}</span>, w.slice(k)];
+                      })()}</span>
                   );
                 }
                 // Bible verse numbers: token is just a number (e.g. "1", "23")
@@ -17076,7 +17106,7 @@ export default function App() {
             ];
           }
           var dualCells = [
-            <p key={"ru" + pi} className={"dual-ru" + (epi ? " " + epiClass(epi) : "") + (playKind ? " play-p play-" + playKind.kind + (isVerse ? " play-verse" : "") : "") + (isVerse ? " pverse" : "") + (isBookTitle ? " pbooktitle" : isByline ? " pbyline" : (isHeadLine ? " psub" : ""))} lang="ru" id={"sp" + entry.chIdx}
+            <p key={"ru" + pi} className={"dual-ru" + (epi ? " " + epiClass(epi) : "") + (playKind ? " play-p play-" + playKind.kind + (isVerse ? " play-verse" : "") : "") + (isVerse ? " pverse" : "") + (isBookTitle ? " pbooktitle" : isByline ? " pbyline" : (isHeadLine ? " psub" : plainCls ? " " + plainCls : ""))} lang="ru" id={"sp" + entry.chIdx}
                style={Object.assign(flowEn ? {} : {gridColumn: 1, gridRow: String(pi + 1)}, pMargin)}>{jumpBtn}{bmBtn}{ruBody}</p>
           ];
           if (flowEn && epiByLine) dualCells.push(epiByLine);
@@ -17141,7 +17171,7 @@ export default function App() {
                className={epi ? epiClass(epi) : playKind ? ("play-p play-" + playKind.kind + (isVerse ? " play-verse" : ""))
                                    : (bibleChapterMark ? "bible-chapter"
                                    : (isSub && isTextbook ? "tb-sub" : (isArg ? "tb-arg"
-                                   : (isBookTitle ? "pbooktitle" : isByline ? "pbyline" : (isSub ? "psub" : (isVerse ? "pverse" : undefined))))))}>
+                                   : (isBookTitle ? "pbooktitle" : isByline ? "pbyline" : (isSub ? "psub" : (isVerse ? "pverse" : plainCls))))))}>
               {jumpBtn}{bmBtn}{ruBody}
               {/* The Russian line already carries its verse number, so the
                   English beneath it does not repeat one. A book-sized page
@@ -17241,7 +17271,7 @@ export default function App() {
       if (note && bookMeta.translationNote && trim(note) === trim(bookMeta.translationNote)) note = "";
       return [
         (lbl || credit) ? (
-          <div key="lbl" className={"lch-en" + (playOn ? " playbook" : "")}>
+          <div key="lbl" className={"lch-en" + (playOn ? " playbook" : taleOn || printOn ? " printbook" : "")}>
             {lbl}{lbl && credit ? " — " : ""}{credit ? <i>{credit}</i> : null}
           </div>
         ) : null,
@@ -18416,7 +18446,7 @@ quizMode ? (
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;0,7..72,700;1,7..72,400;1,7..72,500&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=PT+Serif:ital,wght@0,400;0,700;1,400;1,700&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;0,7..72,700;1,7..72,400;1,7..72,500&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=PT+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&family=Kurale&family=Gabriela&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         html,body{height:100%;background:#f5f0e8;color:#000;font-family:'Literata',serif;overflow:hidden}
         /* Lock the app to the viewport: full width, viewport height. Inner panels
@@ -20551,7 +20581,7 @@ quizMode ? (
         .tb-zoom-x{position:absolute;top:10px;right:14px;border:0;background:none;font-size:30px;line-height:1;
           color:var(--ink-2);cursor:pointer;padding:6px 10px}
         .tb-zoom-x:hover{color:var(--rubric)}
-        .lch-heading{font-family:var(--display);font-size:30px;font-weight:400;line-height:1.15;margin:6px 0 6px;color:var(--ink)}
+        .lch-heading{font-family:var(--display);font-size:30px;font-weight:400;line-height:1.15;margin-top:6px;margin-bottom:6px;color:var(--ink)}
         .lch-en{font-family:var(--serif);font-style:italic;font-size:14.5px;letter-spacing:0;color:var(--ink-2);margin:0 0 20px;padding-bottom:12px;border-bottom:1px solid var(--rule-soft)}
         .lch-en i{font-style:normal}
         .ltxt{font-family:var(--serif);font-size:18px;line-height:1.72;color:var(--ink);letter-spacing:0}
@@ -20580,7 +20610,7 @@ quizMode ? (
         }
         /* The poem's title, and the numbers of its parts. */
         .lch-heading.versebook{justify-content:center;text-align:center;
-          font-family:'EB Garamond','Old Standard TT',Georgia,serif;font-weight:500;font-size:31px;margin:18px 0 8px}
+          font-family:'EB Garamond','Old Standard TT',Georgia,serif;font-weight:500;font-size:31px;margin-top:18px;margin-bottom:8px}
         .lch-heading.versebook::after{content:"";flex-basis:100%;height:1px;background:linear-gradient(var(--rule),var(--rule)) center/52px 1px no-repeat;margin:2px 0 14px}
         .ltxt.versebook p.psub,.ltxt.versebook .dual-ru.psub{font-family:'EB Garamond',Georgia,serif;font-weight:500;letter-spacing:.14em}
         .ltxt.versebook .dual-en{font-family:'EB Garamond','Literata',Georgia,serif;font-size:1.12em;line-height:1.55}
@@ -20613,11 +20643,65 @@ quizMode ? (
           .ltxt p.pepi.long,.dual-ru.pepi.long{padding-left:30%}
           .ltxt p.pepi.wide,.dual-ru.pepi.wide{padding-left:17%}
         }
+        /* ── The printed page ──────────────────────────────────────────────
+           Novels, stories, history, textbooks, articles: set as a volume of a
+           collected works is. Source Serif, an indent and no gap between paragraphs, headings centred and plain. */
+        .ltxt.printbook,.ltxt.printbook .dual-en{font-family:'Source Serif 4','Literata',Georgia,serif;font-optical-sizing:auto}
+        .ltxt.printbook{font-size:18.5px;line-height:1.62}
+        .lch-heading.printbook{justify-content:center;text-align:center;font-family:'Source Serif 4','Literata',Georgia,serif;
+          font-weight:600;font-size:24px;line-height:1.3;margin-top:14px;margin-bottom:24px}
+        .lch-part{display:block;font-size:13px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:12px}
+        .lch-sep{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+        .lch-en.printbook{text-align:center}
+        .ltxt.printbook .ptext,.ltxt.printbook .dual-en-flow .dual-en{margin:0;text-indent:1.7em}
+        .ltxt.printbook p.psub,.ltxt.printbook p.tb-sub,.ltxt.printbook p.pbooktitle{font-family:inherit;font-weight:600}
+        .ltxt.printbook .sec-div{font-family:'Source Serif 4','Literata',Georgia,serif;font-weight:600;font-size:18px;text-align:center;
+          letter-spacing:0;border-top:0;padding-top:0;margin:34px 0 18px}
+        .ltxt .pbreak{text-align:center;text-indent:0;margin:1.1em 0;letter-spacing:.3em}
+        .ltxt .pbreak>.pjump,.ltxt .pbreak>.pbm{display:none}
+        /* On a phone, and in the pane beside the English, the play mark and the
+           flag stand in the line: they take the place of the indent instead of
+           adding to it. On a wide screen they hang in the margin. */
+        .ltxt .ptext>.pjump,.ltxt .ptext>.pbm{margin-right:2px}
+        .ltxt .ptext.marked,.dual-en-flow .dual-en:has(>.pjump){text-indent:0!important}
+        @media(min-width:901px){
+          .ltxt>.ptext.marked{text-indent:1.7em!important}
+          .ltxt>.ptext>.pjump,.ltxt>.ptext>.pbm{text-indent:0;margin-right:6px}
+          .ltxt.printbook{font-size:19.5px}
+          /* Justified only where the line is long enough to take it: a browser
+             will not hyphenate a word that carries a stress mark, and on a
+             phone that leaves holes in every other line. */
+          .ltxt.printbook .ptext,.ltxt.printbook .dual-en-flow .dual-en{text-align:justify;-webkit-hyphens:auto;hyphens:auto}
+        }
+        /* ── The skazka ────────────────────────────────────────────────────
+           An embroidered towel: a band of red cross-stitch over the title, a
+           round storybook face, and a red letter to open on. */
+        .lch-heading.talebook{justify-content:center;text-align:center;font-family:'Gabriela','Kurale',Georgia,serif;
+          font-weight:400;font-size:34px;line-height:1.24;color:#b3261e;margin-top:6px;margin-bottom:20px}
+        .lch-heading.talebook::before,.lch-heading.talebook::after{content:"";flex:0 0 100%}
+        .lch-heading.talebook::before{height:68px;margin-bottom:12px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='68' shape-rendering='crispEdges'%3E%3Cpath fill='%23b3261e' d='M28 12h4v4h-4zM24 16h12v4H24zM20 20h8v4h-8zM32 20h8v4h-8zM16 24h8v4h-8zM36 24h8v4h-8zM28 24h4v4h-4zM12 28h8v4h-8zM40 28h8v4h-8zM24 28h12v4H24zM8 32h8v4H8zM44 32h8v4h-8zM20 32h20v4H20zM12 36h8v4h-8zM40 36h8v4h-8zM24 36h12v4H24zM16 40h8v4h-8zM36 40h8v4h-8zM28 40h4v4h-4zM20 44h8v4h-8zM32 44h8v4h-8zM24 48h12v4H24zM28 52h4v4h-4zM0 32h4v4H0zM56 32h4v4h-4zM0 20h4v4H0zM56 20h4v4h-4zM0 44h4v4H0zM56 44h4v4h-4zM4 16h4v4H4zM52 16h4v4h-4zM4 48h4v4H4zM52 48h4v4h-4z'/%3E%3Cpath fill='%231b1613' d='M2 4h8v4h-8zM2 60h8v4h-8zM14 4h8v4h-8zM14 60h8v4h-8zM26 4h8v4h-8zM26 60h8v4h-8zM38 4h8v4h-8zM38 60h8v4h-8zM50 4h8v4h-8zM50 60h8v4h-8z'/%3E%3C/svg%3E") center/60px 68px repeat-x}
+        .lch-heading.talebook::after{height:20px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='20' shape-rendering='crispEdges'%3E%3Cpath fill='%23b3261e' d='M48 0h4v4h-4zM44 4h12v4H44zM40 8h20v4H40zM44 12h12v4H44zM48 16h4v4h-4zM28 8h4v4h-4zM24 4h4v4h-4zM24 12h4v4h-4zM20 8h4v4h-4zM68 8h4v4h-4zM72 4h4v4h-4zM72 12h4v4h-4zM76 8h4v4h-4zM8 8h4v4H8zM88 8h4v4h-4z'/%3E%3C/svg%3E") center/100px 20px no-repeat}
+        .ltxt.talebook,.ltxt.talebook .dual-en,.ltxt.talebook p.pverse:not(.pepi),.ltxt.talebook .dual-ru.pverse:not(.pepi){
+          font-family:'Kurale','Literata',Georgia,serif}
+        .ltxt.talebook{font-size:20px;line-height:1.6}
+        .ltxt.talebook p.pverse:not(.pepi),.ltxt.talebook .dual-ru.pverse:not(.pepi){font-size:1em}
+        .ltxt.talebook .ptext,.ltxt.talebook .dual-en-flow .dual-en{margin:0;text-indent:1.4em}
+        .ltxt.talebook .ptext.popen{text-indent:0!important;position:relative}
+        .ltxt.talebook .popen::after{content:"";display:block;clear:both}
+        .ltxt.talebook p.psub,.ltxt.talebook .sec-div,.ltxt.talebook p.pbooktitle{font-family:'Gabriela','Kurale',Georgia,serif;font-weight:400;color:#b3261e}
+        .pcap{float:left;font-family:'Gabriela','Kurale',Georgia,serif;font-size:3.6em;line-height:.76;padding:.05em .13em 0 0;color:#b3261e}
+        /* The opening paragraph's marks go above its letter where there is no
+           margin to hang them in. */
+        @media(max-width:900px){.ltxt.talebook .popen>.pjump,.ltxt.talebook .popen>.pbm{position:absolute;float:none;margin:0;top:-24px;left:0}
+          .ltxt.talebook .popen>.pjump+.pbm{left:26px}}
+        .dual-ru-flow .popen>.pjump,.dual-ru-flow .popen>.pbm{position:absolute!important;float:none;margin:0!important;top:-24px;left:0}
+        .dual-ru-flow .popen>.pjump+.pbm{left:26px!important}
+        .ltxt.talebook .dual-ru-flow{padding-top:22px}
         /* A play as a printed edition sets it: a book face, the speaker's
            name centred in spaced capitals over what they say, directions in
            italic, and the act announced in the middle of the page. */
         .lch-heading.playbook{justify-content:center;text-align:center;text-transform:uppercase;
-          font-family:'EB Garamond','Old Standard TT',Georgia,serif;font-weight:500;font-size:26px;letter-spacing:.2em;margin:18px 0 6px}
+          font-family:'EB Garamond','Old Standard TT',Georgia,serif;font-weight:500;font-size:26px;letter-spacing:.2em;margin-top:18px;margin-bottom:6px}
         .lch-en.playbook{text-align:center;font-family:'EB Garamond',Georgia,serif;font-size:16px}
         .ltxt.playbook{font-family:'EB Garamond','Literata',Georgia,serif;font-size:21px;line-height:1.55;
           font-variant-numeric:oldstyle-nums}
@@ -28529,8 +28613,14 @@ quizMode ? (
                           );
                         })()}
                         {curChapter.heading && (
-                          <div className={"lch-heading" + (playOn ? " playbook" : verseShape.book ? " versebook" : "")} style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
-                            <span>{curChapter.heading}</span>
+                          <div className={"lch-heading" + pageCls} style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+                            {(function(){
+                              // «ЧАСТЬ ПЕРВАЯ — I»: the part goes above, small,
+                              // and the chapter under it, as a book opens one.
+                              var hd = String(curChapter.heading), at = printOn ? hd.lastIndexOf(" \u2014 ") : -1;
+                              if (at < 1) return <span>{hd}</span>;
+                              return <span><span className="lch-part">{hd.slice(0, at)}</span><span className="lch-sep"> {"\u2014"} </span>{hd.slice(at + 3)}</span>;
+                            })()}
                             {curChapter.youtubeUrl && !curChapter.youtubeId && (
                               <a href={curChapter.youtubeUrl} target="_blank" rel="noopener noreferrer"
                                 title="Listen on YouTube"
@@ -28573,7 +28663,7 @@ quizMode ? (
                             })}
                           </nav>
                         )}
-                        <div className={"ltxt" + (playOn ? " playbook" : "") + (verseShape.book ? " versebook" : "")}
+                        <div className={"ltxt" + pageCls + (taleOn && verseShape.book ? " versebook" : "")}
                              style={verseShape.half ? { "--vhalf": verseShape.half } : undefined} ref={ltxtRef}>
                           {renderLit(curChapter.text)}
                           <AnnotLayer rootRef={ltxtRef} items={annItems} tool={annTool} inkColor={inkColor}
