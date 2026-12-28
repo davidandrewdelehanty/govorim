@@ -21,7 +21,8 @@ exactly as it is and the report says why:
   * the missing text is heard running straight into it, at least 70% of its
     words, with about as many words spoken as are printed;
   * its opening words are pinned to a moment, after everything known to
-    belong to the chapter before;
+    belong to the chapter before, and the words heard from that very second
+    are compared with the page once more;
   * nothing above it on the page could be story (only headings, epigraphs,
     dedications and the like).
 Chapters set by ear ("manual") are never touched.
@@ -29,7 +30,7 @@ Chapters set by ear ("manual") are never touched.
 Writes private/books/index.json, public/books/audio-sync/ and the report,
 tools/fix-starts-report.tsv.
 """
-import argparse, bisect, io, json, os, re, shutil, subprocess, sys, time
+import argparse, bisect, difflib, io, json, os, re, shutil, subprocess, sys, time
 import xml.etree.ElementTree as ET
 from collections import Counter
 
@@ -203,6 +204,19 @@ def heard(vid):
 
 # ── the check ─────────────────────────────────────────────────────────────
 
+def opens_with(want, ts, ws, sec):
+    """Is what is heard from this second on really these opening words? Asked
+    afresh of the captions, whatever the alignment believed."""
+    want = want[:8]
+    i = bisect.bisect_left(ts, sec - 0.3)
+    got = ws[i:i + len(want) + 2]
+    if not want or not got:
+        return False
+    one = "".join(want)
+    return max(difflib.SequenceMatcher(None, one, "".join(got[s:s + len(want)]), autojunk=False).ratio()
+               for s in range(3)) >= 0.65
+
+
 def check(x):
     """(new start, {paragraph: seconds}, note) or (None, None, why not)."""
     v = x["entry"]["videos"][str(x["c"])]
@@ -293,11 +307,15 @@ def check(x):
     new = int(ts0)                          # rounded down: never clips the word
     if new >= t or new < floor:
         return None, None, "found, but overlaps the chapter before"
+    flow = page + anchor                    # the opening may run past its paragraph
+    if not opens_with(flow[first[s]:], ts, ws, new):
+        return None, None, "found, but the words at that moment do not match"
     add, last = {s: new}, new
     for i in range(s + 1, k):
         n = len(pre[i])
         ti, how = moment(first[i], n, got, before_t) if n else (None, None)
-        if ti is not None and how != "bracketed" and last < int(ti) < t:
+        if ti is not None and how != "bracketed" and last < int(ti) < t \
+                and opens_with(flow[first[i]:], ts, ws, int(ti)):
             add[i] = last = int(ti)
     return new, add, "%d of %d words heard" % (hit, run)
 
