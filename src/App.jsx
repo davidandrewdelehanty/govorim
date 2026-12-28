@@ -1230,6 +1230,26 @@ function playedAt(id) {
 
 // A recording that is a plain audio file rather than a YouTube page: the same
 // chapter window, the same controls, one <audio> element.
+// The recording waits while a word is being looked up, and carries on when the
+// definition is closed — but only if it was playing when the word was tapped.
+// player() gives { playing, pause, play }, or null while there is none.
+function usePauseWhile(open, player, onClose) {
+  var was = useRef(false), resumedAt = useRef(0), first = useRef(true);
+  useEffect(function() {
+    if (first.current) { first.current = false; if (!open) return; }
+    var p = player();
+    if (open) {
+      // A player told to play a moment ago may not say so yet.
+      was.current = !!p && (p.playing || Date.now() - resumedAt.current < 1500);
+      if (was.current) { try { p.pause(); } catch (e) {} }
+      return;
+    }
+    if (was.current && p) { resumedAt.current = Date.now(); try { p.play(); } catch (e) {} }
+    was.current = false;
+    if (onClose) onClose();
+  }, [open]);
+}
+
 function OwnAudio(props) {
   var url = props.url, start = props.start || 0, end = props.end || 0;
   var ref = useRef(null);
@@ -1239,6 +1259,11 @@ function OwnAudio(props) {
   var [err, setErr] = useState("");
   var win = useRef({ start: start, end: end });
   var stoppedAtEnd = useRef(false);
+  usePauseWhile(!!props.paused, function() {
+    var a = ref.current;
+    return a && { playing: !a.paused, pause: function(){ a.pause(); },
+                  play: function(){ var q = a.play(); if (q && q.catch) q.catch(function(){}); } };
+  });
 
   useEffect(function() { win.current = { start: start, end: end }; }, [start, end]);
 
@@ -1417,6 +1442,7 @@ function ChapterVideo(props) {
                     player.current.seekTo(sec, true);
                     player.current.playVideo();
                     setPos(sec);
+                    holdUntil.current = 0;   // asked to go there: follow at once
                   } catch (x) {}
                 }
               };
@@ -1465,8 +1491,15 @@ function ChapterVideo(props) {
     var wd2 = setTimeout(function(){ if (!dead && !readyRef.current) setStuck(true); }, 12000);
     tick = setInterval(function() {
       var p = player.current;
+      // A slider let go of without a word — a swipe that turned into a scroll,
+      // a phone that reports the move after the finger has lifted — must not
+      // hold the clock and the page for good.
+      if (held.current && Date.now() - heldAt.current > 4000) letGo.current();
       if (!p || held.current || !p.getCurrentTime) return;
       try {
+        // Ask the player outright: a missed "playing" event left the page
+        // standing still while the recording went on.
+        if (p.getPlayerState) setPlay(p.getPlayerState() === 1);
         var t = p.getCurrentTime();
         if (typeof t !== "number") return;
         setPos(t);
@@ -1529,6 +1562,8 @@ function ChapterVideo(props) {
     setDrag(null); held.current = false; setPos(start + v); stoppedAtEnd.current = false;
     try { player.current && player.current.seekTo(start + v, true); } catch (e) {}
   };
+  var heldAt = useRef(0), letGo = useRef(function(){});
+  letGo.current = function() { if (drag !== null) seek(drag); else held.current = false; };
   var toggle = function() {
     var p = player.current; if (!p) return;
     try { playing ? p.pauseVideo() : p.playVideo(); } catch (e) {}
@@ -1539,6 +1574,12 @@ function ChapterVideo(props) {
     try { return localStorage.getItem("gv_follow") === "1"; } catch (e) { return false; }
   });
   var holdUntil = useRef(0);
+  usePauseWhile(!!props.paused, function() {
+    var p = player.current;
+    if (!p || !p.getPlayerState) return null;
+    var st = -1; try { st = p.getPlayerState(); } catch (e) {}
+    return { playing: st === 1 || st === 3, pause: function(){ p.pauseVideo(); }, play: function(){ p.playVideo(); } };
+  }, function() { holdUntil.current = 0; });   // and the page moves on with it
   var canFollow = !!props.text;
   var clock = useMemo(function() {
     return props.text ? readingClock(wordsPerParagraph(props.text), props.marks, start, end || total || 0) : null;
@@ -1560,6 +1601,7 @@ function ChapterVideo(props) {
   useEffect(function() {
     if (!follow || !playing || !clock) return;
     var frame = 0, then = 0, told = -1, toldAt = 0, owed = 0, box = null, line = 0, looked = 0;
+    var target = null, off = 0;   // the paragraph being read, and how far the page is from it
     var shownPara = function(n) {
       for (; n >= 0; n--) {
         var all = document.querySelectorAll('[id="sp' + n + '"]');
@@ -1569,10 +1611,17 @@ function ChapterVideo(props) {
     };
     // What scrolls, and how far down it the line being read should sit.
     var measure = function(el) {
-      box = el.parentElement;
-      while (box && box !== document.body &&
-             !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
-      if (box === document.body || box === document.documentElement) box = null;
+      // The one with the furthest to go. The two-column English layout scrolls
+      // sideways, which makes it count as a vertical scroller too, with a few
+      // pixels of travel: taking the first one found could stop the page dead.
+      var most = 4, page = document.scrollingElement || document.documentElement;
+      box = null;
+      for (var up = el.parentElement; up && up !== document.body && up !== page; up = up.parentElement) {
+        var room = up.scrollHeight - up.clientHeight;
+        if (room > most && /auto|scroll/.test(getComputedStyle(up).overflowY)) { most = room; box = up; }
+      }
+      if (box && page.scrollHeight - page.clientHeight > most &&
+          getComputedStyle(page).overflowY !== "hidden") box = null;
       var r = box && box.getBoundingClientRect();
       var top = r ? Math.max(0, r.top) : 0, bottom = r ? Math.min(window.innerHeight, r.bottom) : window.innerHeight;
       // On a phone the player is pinned over the top of the text.
@@ -1586,17 +1635,19 @@ function ChapterVideo(props) {
     var step = function(now) {
       frame = requestAnimationFrame(step);
       var dt = Math.min(0.1, (now - then) / 1000); then = now;
-      if (Date.now() < holdUntil.current || held.current) { owed = 0; return; }
+      if (Date.now() < holdUntil.current || held.current) { owed = 0; target = null; return; }
       var t; try { t = player.current.getCurrentTime(); } catch (e) { return; }
       if (typeof t !== "number") return;
       if (t !== told) { told = t; toldAt = now; }
       var speed = 1; try { speed = player.current.getPlaybackRate() || 1; } catch (e) {}
       var here = clock(t + Math.min(1, (now - toldAt) / 1000) * speed);
       var el = shownPara(here.para);
-      if (!el) return;
+      if (!el) { target = null; return; }
       if (now - looked > 500 || !looked) { looked = now; measure(el); }
       var r = el.getBoundingClientRect();
-      var gap = r.top + r.height * here.part - line;
+      var part = el.id === "sp" + here.para ? here.part : 1;
+      var gap = r.top + r.height * part - line;
+      target = el; off = gap;
       // Ease in, but never so slowly that a distant line takes long to reach.
       owed += gap * (1 - Math.exp(-dt * (Math.abs(gap) > 400 ? 4 : 1.8)));
       var whole = owed < 0 ? Math.ceil(owed) : Math.floor(owed);
@@ -1604,8 +1655,27 @@ function ChapterVideo(props) {
       owed -= whole;
       if (box) box.scrollTop += whole; else window.scrollBy(0, whole);
     };
-    frame = requestAnimationFrame(function(now) { then = now; step(now); });
-    return function() { cancelAnimationFrame(frame); };
+    var start1 = function(now) { then = now; step(now); };
+    frame = requestAnimationFrame(start1);
+    // The check that it has not stalled. Once a second: if the frames have
+    // stopped coming, start them again; if the words being read are well away
+    // from the reading line and getting no nearer, put the page there outright.
+    var lastThen = -1, lastOff = null, bad = 0;
+    var watch = setInterval(function() {
+      if (document.hidden) { lastThen = -1; lastOff = null; bad = 0; return; }
+      if (then === lastThen) { cancelAnimationFrame(frame); frame = requestAnimationFrame(start1); }
+      lastThen = then;
+      if (!target || Math.abs(off) < 150) { lastOff = null; bad = 0; return; }
+      bad = lastOff !== null && Math.abs(off) > Math.abs(lastOff) - 20 ? bad + 1 : 0;
+      lastOff = off;
+      if (bad < 2) return;
+      bad = 0; lastOff = null; looked = 0; owed = 0;
+      var sc = box || document.scrollingElement || document.documentElement;
+      var left = off > 0 ? sc.scrollHeight - sc.clientHeight - sc.scrollTop : sc.scrollTop;
+      if (left < 3) return;         // the end of the text: nowhere further to go
+      sc.scrollTop += off;
+    }, 1000);
+    return function() { cancelAnimationFrame(frame); clearInterval(watch); };
   }, [follow, playing, clock]);
 
   return (
@@ -1630,8 +1700,9 @@ function ChapterVideo(props) {
             title="Back 15 seconds" aria-label="Back 15 seconds">↺15</button>
           <input type="range" min="0" max={Math.round(span)} step="1" value={Math.round(shown)}
             aria-label="Position in this chapter"
-            onPointerDown={function(){ held.current = true; }}
-            onChange={function(e){ held.current = true; setDrag(+e.target.value); }}
+            onPointerDown={function(){ held.current = true; heldAt.current = Date.now(); }}
+            onPointerCancel={function(){ held.current = false; setDrag(null); }}
+            onChange={function(e){ held.current = true; heldAt.current = Date.now(); setDrag(+e.target.value); }}
             onPointerUp={function(){ if (drag !== null) seek(drag); else held.current = false; }}
             onKeyUp={function(){ if (drag !== null) seek(drag); }}
             onBlur={function(){ if (drag !== null) seek(drag); }} />
@@ -18446,7 +18517,8 @@ quizMode ? (
         .quickpick:focus{outline:none;border-color:rgba(42,31,20,.9);
                    box-shadow:0 0 0 3px rgba(42,31,20,.18)}
         @media (max-width:700px){.quickpick{font-size:16px;padding:12px}}
-        .dual-toggle{position:fixed;right:14px;top:50%;transform:translateY(-50%);z-index:40;
+        /* Directly under the home / chapter pill, out of the way of the words. */
+        .dual-toggle{position:fixed;right:18px;bottom:60px;z-index:38;
           background:rgba(255,252,246,.94);border:1px solid rgba(42,31,20,.18);color:rgba(42,31,20,.7);
           font-family:'IBM Plex Sans',sans-serif;font-size:12px;letter-spacing:.06em;font-weight:600;
           padding:9px 11px;border-radius:999px;cursor:pointer;box-shadow:0 2px 10px rgba(42,31,20,.13);
@@ -18454,7 +18526,10 @@ quizMode ? (
         .dual-toggle:hover{background:#fff;color:rgba(42,31,20,.95);border-color:rgba(42,31,20,.34)}
         .dual-toggle:focus-visible{outline:2px solid #2a1f14;outline-offset:2px}
         .dual-toggle.on{background:#2a1f14;border-color:#2a1f14;color:#fff}
-        @media (max-width:640px){.dual-toggle{right:10px;padding:8px 10px;font-size:11px}}
+        @media (max-width:700px){.dual-toggle{right:12px;bottom:46px;padding:8px 10px;font-size:11px}}
+        /* With the audio bar along the bottom, both move up clear of it. */
+        .app:has(.faudio) .dual-toggle{bottom:78px}
+        .app:has(.faudio):has(.dual-toggle) .chap-dock{bottom:122px}
         .dual-en{color:rgba(42,31,20,.72)}
         .enw{cursor:pointer;border-radius:3px}
         .enw:hover{background:rgba(42,31,20,.08)}
@@ -27670,7 +27745,7 @@ quizMode ? (
                               url={curChapter.audioUrl}
                               start={curChapter.audioStart}
                               end={curChapter.audioEnd}
-                              ctrl={ytCtrlRef} />
+                              ctrl={ytCtrlRef} paused={!!(popup || enPop)} />
                           </div>
                         )}
                         {(function(){
@@ -27685,7 +27760,7 @@ quizMode ? (
                                 id={ev.youtube}
                                 start={ev.start}
                                 end={ev.end}
-                                ctrl={ytCtrlRef}
+                                ctrl={ytCtrlRef} paused={!!(popup || enPop)}
                                 text={curChapter.text || ""}
                                 book={(bookMeta.enTitle || bookMeta.title || "") + " (English)"}
                                 title={(bookMeta.enTitle || bookMeta.title || "Video") + " — English"} />
@@ -27700,7 +27775,7 @@ quizMode ? (
                               id={curChapter.youtubeId}
                               start={curChapter.youtubeStart}
                               end={curChapter.youtubeEnd}
-                              ctrl={ytCtrlRef}
+                              ctrl={ytCtrlRef} paused={!!(popup || enPop)}
                               marks={paraSync}
                               text={curChapter.text || ""}
                               book={bookMeta.title || ""}

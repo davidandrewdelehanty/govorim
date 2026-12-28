@@ -19,13 +19,22 @@ export function readingClock(words, marks, start, end) {
   var known = Object.keys(marks || {}).map(Number)
     .filter(function (k) { return k >= 0 && k < words.length && isFinite(marks[k]) && !(end && marks[k] > end + 5); })
     .sort(function (a, b) { return a - b; });
+  // The longest run of marks that agree with each other: in order, and never
+  // faster than anyone can talk. Taking them first come, first served let one
+  // mark set far too late throw out all the good ones after it, and the page
+  // then crawled while the recording went on.
+  var all = known.map(function (k) { return { w: before[k], t: Number(marks[k]) }; });
+  var run = [], from = [], best = -1;
+  for (i = 0; i < all.length; i++) {
+    run[i] = 1; from[i] = -1;
+    for (var j = i - 1; j >= 0; j--) {
+      var dt = all[i].t - all[j].t;
+      if (run[j] + 1 > run[i] && dt > 0 && (all[i].w - all[j].w) / dt <= 9) { run[i] = run[j] + 1; from[i] = j; }
+    }
+    if (best < 0 || run[i] > run[best]) best = i;
+  }
   var points = [];
-  known.forEach(function (k) {
-    var p = { w: before[k], t: Number(marks[k]) }, last = points[points.length - 1];
-    // Out of order, or faster than anyone can talk: not a real moment.
-    if (last && (p.t <= last.t || (p.w - last.w) / (p.t - last.t) > 9)) return;
-    points.push(p);
-  });
+  for (i = best; i >= 0; i = from[i]) points.unshift(all[i]);
   var first = points[0], last = points[points.length - 1];
   var rate = points.length > 1 ? (last.w - first.w) / (last.t - first.t) : 0;
   if (!(rate > 0)) rate = end > start ? total / (end - start) : 2.1;
