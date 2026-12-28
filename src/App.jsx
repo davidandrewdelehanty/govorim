@@ -23,6 +23,7 @@ import IMAGE_MAP from "./image-map.json";
 import COURSE_PICS from "./course-pictures.json";
 import { alignBook, parseCues } from "./ownsync.js";
 import AUDIO_START from "./audio-start.json";
+import EPIGRAPHS from "./epigraphs.json";
 import { readingClock, wordsPerParagraph } from "./follow.js";
 import { mergePlace, placeOfWord } from "../lib/place.js";
 // The numeral tables of the DLI Grammar Reference Book, Lessons 70–72, as printed.
@@ -1385,6 +1386,58 @@ function audioStartPara(filename, cidx, text, marks, start) {
     return typeof marks[i] === "number" && Math.abs(marks[i] - (start || 0)) <= 3 ? i : -1;
   }
   return -1;
+}
+
+// Epigraphs and dedications, set the way a printed book sets them.
+//
+// Two sources, neither of them a guess. An FB2 can mark an <epigraph> itself
+// (epiIdx, recorded by the parser). Most do not, so src/epigraphs.json lists
+// the ones that were read and marked by hand: book file → chapter →
+// [first paragraph, one letter per paragraph, opening of the first, opening of
+// the last]. The letters: q a line of the quotation, a where it comes from,
+// d a dedication, x debris of the source's markup, . an ordinary paragraph.
+// The openings are compared with the text on screen, so if a book is edited
+// and the numbers no longer fit, the passage is drawn plain rather than the
+// wrong lines being dressed up.
+//
+// Returns { paragraph: { k: letter, first, last, end, wide } } or null.
+function epigraphMap(filename, cidx, chapter) {
+  if (!chapter || !chapter.text) return null;
+  var base = String(filename || "").split("/").pop().replace(/\.[^.]+$/, "");
+  var hand = (EPIGRAPHS[base] || {})[String(cidx)];
+  var own = chapter.epiIdx || [];
+  if (!hand && !own.length) return null;
+  var paras = chapterParagraphs(chapter.text), kind = {};
+  own.forEach(function(i) { kind[i] = "q"; });
+  if (hand) {
+    var flat = function(t) { return String(t || "").replace(/\s+/g, " ").trim().replace(/ё/g, "е").replace(/Ё/g, "Е"); };
+    var fits = function(at) {
+      return at >= 0 && flat(paras[at]).indexOf(flat(hand[2])) === 0 &&
+             flat(paras[at + hand[1].length - 1]).indexOf(flat(hand[3])) === 0;
+    };
+    var at = [0, 1, -1, 2, -2].map(function(d) { return hand[0] + d; }).filter(fits)[0];
+    if (at !== undefined) {
+      for (var i = 0; i < hand[1].length; i++) {
+        if (hand[1][i] === ".") delete kind[at + i]; else kind[at + i] = hand[1][i];
+      }
+    }
+  }
+  var keys = Object.keys(kind).map(Number).sort(function(a, b) { return a - b; });
+  if (!keys.length) return null;
+  var out = {};
+  keys.forEach(function(k) {
+    var prev = kind[k - 1], next = kind[k + 1], me = kind[k];
+    out[k] = {
+      k: me,
+      first: !prev || prev === "x" || (prev === "a" && me === "q") || (prev === "d") !== (me === "d"),
+      last: !next || (me === "d") !== (next === "d"),
+      end: me === "a" && next === "q",
+      // A quotation in prose is one block of type; verse is a line to a line.
+      long: (paras[k] || "").length > 64,
+      wide: (paras[k] || "").length > 420
+    };
+  });
+  return out;
 }
 
 function ChapterVideo(props) {
@@ -4323,6 +4376,12 @@ async function parseFb2(buffer, options) {
     // untouched) and rendered tight. Deliberately NOT extended to <poem>:
     // Горе от ума wraps every speech in one, and those want normal spacing.
     out.tightIdx = [];
+    // The same paragraphs, when it is an <epigraph> and nothing else; and the
+    // <text-author> under it («Пословица», «Княжнин»), which is not a <p> and
+    // was never shown at all. Kept beside the text, keyed by the line it
+    // follows, so no paragraph is renumbered.
+    out.epiIdx = [];
+    out.epiBy = {};
     // Paragraphs the FB2 wrapped entirely in <emphasis>. Several of the plays
     // mark their stage directions that way, and it is a far better signal than
     // any guess made from the words. Recorded beside the text, never in it.
@@ -4385,6 +4444,7 @@ async function parseFb2(buffer, options) {
             var verseParts = t.split(/(?<=[.!?»а-яёА-ЯЁa-zA-Z])\s+(\d+)\s+(?=[А-ЯЁ«—])/);
             if (verseParts.length > 1) {
               if (inVerse) out.tightIdx.push(out.length);
+              if (out.epiOn) out.epiIdx.push(out.length);
               out.push(verseParts[0].trim());
               for (var vi = 1; vi < verseParts.length - 1; vi += 2) {
                 if (inVerse) out.tightIdx.push(out.length);
@@ -4394,6 +4454,7 @@ async function parseFb2(buffer, options) {
             }
           }
           if (inVerse) out.tightIdx.push(out.length);
+          if (out.epiOn) out.epiIdx.push(out.length);
           if (out.verseOn) out.verseIdx.push(out.length);
           if (tag === "p" && whollyEmphasised(c)) out.emphIdx.push(out.length);
           if (tag === "subtitle") out.subIdx.push(out.length);
@@ -4417,7 +4478,18 @@ async function parseFb2(buffer, options) {
           if (out.length) out.stanzaEndIdx.push(out.length - 1);
           continue;
         }
-        walk(c, inVerse || tag === "epigraph" || (tag === "poem" && !!c.getAttribute("data-tight")));   // wrapper containers: epigraph, poem, cite, …
+        if (tag === "text-author" && out.epiOn && out.length) {
+          var by = c.textContent.replace(/\s+/g, " ").trim();
+          if (by) out.epiBy[out.length - 1] = by;
+          continue;
+        }
+        if (tag === "epigraph") {
+          out.epiOn = (out.epiOn || 0) + 1;
+          walk(c, true);
+          out.epiOn--;
+          continue;
+        }
+        walk(c, inVerse || (tag === "poem" && !!c.getAttribute("data-tight")));   // wrapper containers: epigraph, poem, cite, …
       }
     };
     walk(sec, false);
@@ -4434,6 +4506,8 @@ async function parseFb2(buffer, options) {
     if ((body.match(LETTERS) || []).length < 5) return;   // no text in the book's language
     out.push({ heading: heading || ("Глава " + (out.length + 1)), text: body,
                tightIdx: (paras && paras.tightIdx) || [],
+               epiIdx: (paras && paras.epiIdx) || [],
+               epiBy: (paras && paras.epiBy) || {},
                emphIdx: (paras && paras.emphIdx) || [],
                verseIdx: (paras && paras.verseIdx) || [],
                titleIdx: (paras && paras.titleIdx) || [],
@@ -4617,6 +4691,23 @@ async function parseFb2(buffer, options) {
   }
 
   if (chapters.length === 0) throw new Error("FB2 file has no readable Russian text.");
+
+  // An epigraph to the whole book stands before the first chapter, outside
+  // every section, and was dropped with the title page: «Береги честь смолоду»
+  // never appeared over «Капитанская дочка». Shown above the first chapter,
+  // beside the text and not in it, so nothing is renumbered.
+  if (!isScripture && !/Каренин/i.test(bookTitle)) {
+    var top = [];
+    Array.prototype.forEach.call(doc.querySelectorAll("body > epigraph"), function(ep) {
+      if (ep.parentNode.getAttribute("name")) return;      // a notes body
+      Array.prototype.forEach.call(ep.querySelectorAll("p, v, text-author"), function(n) {
+        var t = n.textContent.replace(/\s+/g, " ").trim();
+        if (t) top.push({ t: t, k: n.tagName.toLowerCase() === "text-author" ? "a" : "q" });
+      });
+    });
+    if (top.length && /^посвящ/i.test(top[0].t)) top.forEach(function(x) { x.k = "d"; });
+    if (top.length && chapters[0].text.indexOf(top[0].t) === -1) chapters[0].epiTop = top;
+  }
 
   // Anna Karenina's biblical epigraph (Romans 12:19) is read aloud at the
   // start of every audiobook recording but is missing from most FB2 sources.
@@ -16430,6 +16521,26 @@ export default function App() {
         );
       });
     };
+    var epiAt = epigraphMap(bookMeta && bookMeta.filename, cidx, curChapter) || {};
+    var epiClass = function(e) {
+      return "pepi pepi-" + e.k + (e.first ? " first" : "") + (e.last ? " last" : "") +
+        (e.end ? " end" : "") + (e.long ? " long" : "") + (e.wide ? " wide" : "");
+    };
+    // A line of an epigraph that is not a paragraph of the text. Its words can
+    // still be looked up; they have no place in the chapter to be saved from.
+    var epiExtra = function(key, text, e) {
+      return (
+        <p key={key} lang="ru" className={"dual-ru " + epiClass(e)}>
+          {String(text).split(/([А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*)/).map(function(w, wi) {
+            return wi % 2 ? <span key={wi} className="rw" onClick={function(ev){ defWord(w, ev); }}
+              title="Click for a definition">{accented(w)}</span> : <span key={wi}>{w}</span>;
+          })}
+        </p>
+      );
+    };
+    var epiTop = (pidx === 0 && curChapter && curChapter.epiTop || []).map(function(x, i, all) {
+      return epiExtra("etop" + i, x.t, { k: x.k, first: i === 0, last: i === all.length - 1, long: x.t.length > 64 });
+    });
     var litRendered = litEntries.map(function(entry, pi, paraArr) {
       var secHead = sectionAt[entry.chIdx];
       var secVid = videoAt[entry.chIdx];
@@ -16450,7 +16561,13 @@ export default function App() {
         //                     on screen by an em dash
         //   dirRanges       — parenthesised directions, and a cast row's
         //                     description, set in italic
-        var playKind = playKinds ? playKinds[entry.chIdx] : null;
+        var epi = epiAt[entry.chIdx] || null;
+        var epiBy = epi && curChapter.epiBy && curChapter.epiBy[entry.chIdx];
+        if (epiBy) epi = Object.assign({}, epi, { last: false });
+        var epiByLine = epiBy
+          ? epiExtra("eby" + pi, epiBy, { k: "a", last: !!(epiAt[entry.chIdx] || {}).last, end: !(epiAt[entry.chIdx] || {}).last, long: epiBy.length > 64 })
+          : null;
+        var playKind = playKinds && !epi ? playKinds[entry.chIdx] : null;
         var speakerNameEnd = -1, skipStart = -1, skipEnd = -1, dirRanges = null;
         if (playKind) {
           if (playKind.kind === "speech") {
@@ -16525,7 +16642,8 @@ export default function App() {
         var midStanza = vIdxs.indexOf(entry.chIdx) !== -1 && vIdxs.indexOf(entry.chIdx - 1) !== -1
           && !((curChapter.stanzaEndIdx || []).indexOf(entry.chIdx - 1) !== -1);
         var isByline = !!(curChapter && curChapter.bylineIdx && curChapter.bylineIdx.indexOf(entry.chIdx) !== -1);
-        var noMarks = midStanza || isByline || !!(curChapter && curChapter.titleIdx && curChapter.titleIdx.indexOf(entry.chIdx) !== -1);
+        // An epigraph gets one set too, beside its first line.
+        var noMarks = midStanza || isByline || (epi && !(epi.first && epi.k === "q")) || !!(curChapter && curChapter.titleIdx && curChapter.titleIdx.indexOf(entry.chIdx) !== -1);
         var jumpBtn = (!noMarks && typeof jumpSec === "number") ? (
           <button className="pjump" type="button" data-annot-keep="" data-sec={jumpSec} data-pi={entry.chIdx}
             title={"Play from here — " + fmtClock(jumpSec - (curChapter.youtubeStart || 0))}
@@ -16582,7 +16700,7 @@ export default function App() {
         var isBookTitle = !!(curChapter && curChapter.titleIdx && curChapter.titleIdx.indexOf(entry.chIdx) !== -1);
         var isHeadLine = isBookTitle || (isSub && !isTextbook);
         var nextIsByline = !!(curChapter && curChapter.bylineIdx && curChapter.bylineIdx.indexOf(entry.chIdx + 1) !== -1);
-        var pMargin = {marginBottom: (isBookTitle || isByline) && nextIsByline ? "0.25em"
+        var pMargin = epi ? {} : {marginBottom: (isBookTitle || isByline) && nextIsByline ? "0.25em"
           : isBookTitle || isByline ? "2em" : isHeadLine ? "0.9em"
           : isVerse ? (isStanzaEnd ? "1.35em" : "0.1em")
           : singlePageMode ? "0.35em"
@@ -16745,9 +16863,10 @@ export default function App() {
             ];
           }
           var dualCells = [
-            <p key={"ru" + pi} className={"dual-ru" + (playKind ? " play-" + playKind.kind : "") + (isVerse ? " pverse" : "") + (isBookTitle ? " pbooktitle" : isByline ? " pbyline" : (isHeadLine ? " psub" : ""))} lang="ru" id={"sp" + entry.chIdx}
+            <p key={"ru" + pi} className={"dual-ru" + (epi ? " " + epiClass(epi) : "") + (playKind ? " play-" + playKind.kind : "") + (isVerse ? " pverse" : "") + (isBookTitle ? " pbooktitle" : isByline ? " pbyline" : (isHeadLine ? " psub" : ""))} lang="ru" id={"sp" + entry.chIdx}
                style={Object.assign(flowEn ? {} : {gridColumn: 1, gridRow: String(pi + 1)}, pMargin)}>{jumpBtn}{bmBtn}{ruBody}</p>
           ];
+          if (flowEn && epiByLine) dualCells.push(epiByLine);
           // Flow mode: the Russian keeps its rows, the English does not get a
           // cell here at all — it is emitted once, below, as a single column.
           if (flowEn) {
@@ -16806,7 +16925,7 @@ export default function App() {
             )}
             {figsHere}
             <p id={"sp" + entry.chIdx} lang="ru" style={playKind ? undefined : (isSub && isTextbook ? undefined : pMargin)}
-               className={playKind ? ("play-p play-" + playKind.kind)
+               className={epi ? epiClass(epi) : playKind ? ("play-p play-" + playKind.kind)
                                    : (bibleChapterMark ? "bible-chapter"
                                    : (isSub && isTextbook ? "tb-sub" : (isArg ? "tb-arg"
                                    : (isBookTitle ? "pbooktitle" : isByline ? "pbyline" : (isSub ? "psub" : (isVerse ? "pverse" : undefined))))))}>
@@ -16821,10 +16940,12 @@ export default function App() {
                       lang="en">{bibleHeadingLine || bibleEnLine || proseEnLine}</span>
               )}
             </p>
+            {epiByLine}
             {figsAfter}
           </Fragment>
         );
       });
+    if (epiTop.length && (!dualActive || flowEn)) litRendered = epiTop.concat(litRendered);
     // Flow mode's English: every entry on the page, in order, at its own
     // length. No row is claimed for it, so nothing here can put the wrong
     // paragraph beside a Russian one.
@@ -20217,6 +20338,29 @@ quizMode ? (
           font-size:1.6em;font-weight:700;line-height:1.25;letter-spacing:.01em;color:var(--ink);
           margin-top:.6em;padding:0 .5em}
         .ltxt p.pbooktitle .rw,.dual-ru.pbooktitle .rw{font-weight:700}
+        /* An epigraph as a Russian book prints it: a narrow block of smaller
+           type standing on the right of the page, its lines close together,
+           and under them where it comes from, in italic at the right edge. A
+           line of verse too long for the block turns over indented. */
+        .ltxt p.pepi,.dual-ru.pepi{position:relative;font-size:.86em;line-height:1.45;color:var(--ink-2);
+          margin:0;padding-left:calc(46% + 1.1em);text-indent:-1.1em;text-align:left;hyphens:manual}
+        .ltxt p.pepi.long,.dual-ru.pepi.long{padding-left:46%;text-indent:0}
+        .ltxt p.pepi.wide,.dual-ru.pepi.wide{padding-left:26%}
+        .ltxt p.pepi.first,.dual-ru.pepi.first{margin-top:.5em}
+        .ltxt p.pepi-a,.dual-ru.pepi-a{text-align:right;text-indent:0;font-style:italic;margin-top:.25em}
+        .ltxt p.pepi.end,.dual-ru.pepi.end{margin-bottom:1em}
+        .ltxt p.pepi-d,.dual-ru.pepi-d{text-align:right;text-indent:0;font-style:italic;padding-left:30%}
+        .ltxt p.pepi.last,.dual-ru.pepi.last{margin-bottom:2.2em}
+        .ltxt p.pepi-d.last,.dual-ru.pepi-d.last{margin-bottom:1.6em}
+        .ltxt p.pepi-x,.dual-ru.pepi-x{display:none}
+        .ltxt p.pepi>.pbm,.ltxt p.pepi>.pjump,.dual-ru.pepi>.pbm,.dual-ru.pepi>.pjump{
+          position:absolute;float:none;margin:0;top:0;left:0;text-indent:0}
+        .ltxt p.pepi>.pjump+.pbm,.dual-ru.pepi>.pjump+.pbm{left:24px}
+        @media(max-width:600px){
+          .ltxt p.pepi,.dual-ru.pepi{padding-left:calc(30% + 1.1em)}
+          .ltxt p.pepi.long,.dual-ru.pepi.long{padding-left:30%}
+          .ltxt p.pepi.wide,.dual-ru.pepi.wide{padding-left:17%}
+        }
         .ltxt p.pbyline,.dual-ru.pbyline{text-align:center;text-indent:0;font-style:italic;font-size:.95em;
           line-height:1.4;color:var(--ink-2);padding:0 .5em}
         .ltxt p.psub,.dual-ru.psub{text-align:center;text-indent:0;font-family:var(--display);
