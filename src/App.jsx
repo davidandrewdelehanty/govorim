@@ -2211,6 +2211,30 @@ function inlineDirections(t, from) {
   return ranges;
 }
 
+// The English of a play, set to match the Russian beside it. The translations
+// print "NAME. line" with directions in brackets; a paragraph of any other
+// shape is left as ordinary text. Nothing is added or taken away, only
+// wrapped. `words` turns a plain string into the page's tappable words.
+var EN_SPEAKER_RE = /^([A-Z][A-Z'’\-]+(?:\s+[A-Z][A-Z'’\-]+){0,3})(\s*(?:\([^)]*\)|\[[^\]]*\]))?(\s*[.:])(?=\s|$)/;
+function playEnglish(t, words) {
+  var text = String(t);
+  var run = function(str, key) {
+    return str.split(/(\[[^\]]*\]?|\([^)]*\))/).map(function(bit, i) {
+      if (!bit) return null;
+      var dir = bit.charAt(0) === "[" || bit.charAt(0) === "(";
+      return <span key={key + i} className={dir ? "play-dir" : undefined}>{words(bit)}</span>;
+    });
+  };
+  if (/^\s*(\[[^\]]*\]?|\([^)]*\))[\s.]*$/.test(text)) return { cls: " en-stage", body: run(text, "s") };
+  var m = text.match(EN_SPEAKER_RE);
+  if (!m) return { cls: " en-line", body: run(text, "l") };
+  return { cls: " en-speech", body: [
+    <span key="head" className="play-head">
+      <span className="play-speaker">{words(m[1])}</span>{m[2] ? run(m[2], "h") : null}<span className="play-dash">{m[3]}</span>
+    </span>
+  ].concat(run(text.slice(m[0].length), "b")) };
+}
+
 // Paragraphs of a chapter, indexed exactly as the renderer indexes them.
 function chapterParagraphs(text) {
   return String(text || "").split(/\n{2,}/).filter(function(p){ return p.trim().length > 0; });
@@ -16700,7 +16724,7 @@ export default function App() {
         var isBookTitle = !!(curChapter && curChapter.titleIdx && curChapter.titleIdx.indexOf(entry.chIdx) !== -1);
         var isHeadLine = isBookTitle || (isSub && !isTextbook);
         var nextIsByline = !!(curChapter && curChapter.bylineIdx && curChapter.bylineIdx.indexOf(entry.chIdx + 1) !== -1);
-        var pMargin = epi ? {} : {marginBottom: (isBookTitle || isByline) && nextIsByline ? "0.25em"
+        var pMargin = (epi || playKind) ? {} : {marginBottom: (isBookTitle || isByline) && nextIsByline ? "0.25em"
           : isBookTitle || isByline ? "2em" : isHeadLine ? "0.9em"
           : isVerse ? (isStanzaEnd ? "1.35em" : "0.1em")
           : singlePageMode ? "0.35em"
@@ -16720,11 +16744,30 @@ export default function App() {
                   return false;
                 };
                 var elems = [];
-                var dashPut = false;
+                // Punctuation between words can straddle a direction's bracket
+                // (". (" or ") "), so it is cut at the brackets and only the
+                // part inside them is set as a direction.
+                var pushPunct = function(key, tk, from, to) {
+                  var a = tk.start - paraBase, cuts = [from, to], d, c;
+                  for (d = 0; d < dirs.length; d++) for (c = 0; c < 2; c++) {
+                    var at = dirs[d][c] - a;
+                    if (at > from && at < to) cuts.push(at);
+                  }
+                  cuts.sort(function(x, y){ return x - y; });
+                  for (c = 0; c + 1 < cuts.length; c++) {
+                    var piece = playPunct(tk.text.slice(cuts[c], cuts[c + 1]));
+                    if (!piece) continue;
+                    var mid = a + cuts[c], isDir = false;
+                    for (d = 0; d < dirs.length; d++) if (mid >= dirs[d][0] && mid < dirs[d][1]) isDir = true;
+                    elems.push(<span key={key + "-" + c} className={isDir ? "play-dir" : undefined}>{enWords(piece)}</span>);
+                  }
+                };
+                var dashPut = false, headEnd = 0;
                 var pushDash = function(key) {
                   if (dashPut || skipStart < 0) return;
                   dashPut = true;
                   elems.push(<span key={key} className="play-dash"> — </span>);
+                  headEnd = elems.length;
                 };
                 for (var i = 0; i < para.length; i++) {
                   var tk = para[i];
@@ -16757,16 +16800,20 @@ export default function App() {
                   // carry more than the stop — «Кулигин (поет). "Среди долины…»
                   // opens its quotation in the same run — so only the stop
                   // itself is dropped and the rest is kept.
-                  var txt = playPunct(tk.text);
                   if (skipStart > -1 && tk.end > skipStart && tk.start < skipEnd) {
-                    var head = playPunct(tk.text.slice(0, Math.max(0, skipStart - tk.start)));
-                    var tail = playPunct(tk.text.slice(Math.max(0, skipEnd - tk.start)));
-                    if (head) elems.push(<span key={"h"+i}>{head}</span>);
+                    pushPunct("h" + i, tk, 0, Math.max(0, skipStart - tk.start));
                     pushDash("d" + i);
-                    if (tail) elems.push(<span key={"t"+i} className={dir ? "play-dir" : undefined}>{tail}</span>);
+                    pushPunct("t" + i, tk, Math.min(tk.text.length, Math.max(0, skipEnd - tk.start)), tk.text.length);
                     continue;
                   }
-                  elems.push(<span key={i} className={dir ? "play-dir" : undefined}>{enWords(txt)}</span>);
+                  pushPunct("p" + i, tk, 0, tk.text.length);
+                }
+                // A speech is set as a printed script sets it: who speaks on a
+                // line of its own, then what they say. Only a wrapper is added;
+                // the characters on the page are the same.
+                if (playKind.kind === "speech" && headEnd) {
+                  return [<span key="head" className="play-head">{elems.slice(0, headEnd)}</span>]
+                    .concat(elems.slice(headEnd));
                 }
                 return elems;
               }
@@ -16863,7 +16910,7 @@ export default function App() {
             ];
           }
           var dualCells = [
-            <p key={"ru" + pi} className={"dual-ru" + (epi ? " " + epiClass(epi) : "") + (playKind ? " play-" + playKind.kind : "") + (isVerse ? " pverse" : "") + (isBookTitle ? " pbooktitle" : isByline ? " pbyline" : (isHeadLine ? " psub" : ""))} lang="ru" id={"sp" + entry.chIdx}
+            <p key={"ru" + pi} className={"dual-ru" + (epi ? " " + epiClass(epi) : "") + (playKind ? " play-p play-" + playKind.kind + (isVerse ? " play-verse" : "") : "") + (isVerse ? " pverse" : "") + (isBookTitle ? " pbooktitle" : isByline ? " pbyline" : (isHeadLine ? " psub" : ""))} lang="ru" id={"sp" + entry.chIdx}
                style={Object.assign(flowEn ? {} : {gridColumn: 1, gridRow: String(pi + 1)}, pMargin)}>{jumpBtn}{bmBtn}{ruBody}</p>
           ];
           if (flowEn && epiByLine) dualCells.push(epiByLine);
@@ -16925,7 +16972,7 @@ export default function App() {
             )}
             {figsHere}
             <p id={"sp" + entry.chIdx} lang="ru" style={playKind ? undefined : (isSub && isTextbook ? undefined : pMargin)}
-               className={epi ? epiClass(epi) : playKind ? ("play-p play-" + playKind.kind)
+               className={epi ? epiClass(epi) : playKind ? ("play-p play-" + playKind.kind + (isVerse ? " play-verse" : ""))
                                    : (bibleChapterMark ? "bible-chapter"
                                    : (isSub && isTextbook ? "tb-sub" : (isArg ? "tb-arg"
                                    : (isBookTitle ? "pbooktitle" : isByline ? "pbyline" : (isSub ? "psub" : (isVerse ? "pverse" : undefined))))))}>
@@ -17051,7 +17098,8 @@ export default function App() {
                           else seekWhenReady(es);
                         }}>▶</button>
                     ) : null;
-                    return <p key={i} className="dual-en" data-enk={cidx + ":" + pidx + ":" + i}>{ej}{enWords(t)}</p>;
+                    var pe = playOn ? playEnglish(t, enWords) : null;
+                    return <p key={i} className={"dual-en" + (pe ? pe.cls : "")} data-enk={cidx + ":" + pidx + ":" + i}>{ej}{pe ? pe.body : enWords(t)}</p>;
                   })}
                 </div>
               )}
@@ -18175,7 +18223,7 @@ quizMode ? (
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;0,7..72,700;1,7..72,400;1,7..72,500&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;0,7..72,700;1,7..72,400;1,7..72,500&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         html,body{height:100%;background:#f5f0e8;color:#000;font-family:'Literata',serif;overflow:hidden}
         /* Lock the app to the viewport: full width, viewport height. Inner panels
@@ -20361,6 +20409,59 @@ quizMode ? (
           .ltxt p.pepi.long,.dual-ru.pepi.long{padding-left:30%}
           .ltxt p.pepi.wide,.dual-ru.pepi.wide{padding-left:17%}
         }
+        /* A play as a printed edition sets it: a book face, the speaker's
+           name centred in spaced capitals over what they say, directions in
+           italic, and the act announced in the middle of the page. */
+        .lch-heading.playbook{justify-content:center;text-align:center;text-transform:uppercase;
+          font-family:'EB Garamond','Old Standard TT',Georgia,serif;font-weight:500;font-size:26px;letter-spacing:.2em;margin:18px 0 6px}
+        .lch-en.playbook{text-align:center;font-family:'EB Garamond',Georgia,serif;font-size:16px}
+        .ltxt.playbook{font-family:'EB Garamond','Literata',Georgia,serif;font-size:21px;line-height:1.55;
+          font-variant-numeric:oldstyle-nums}
+        .ltxt.playbook p[class*="play-"]{position:relative;box-sizing:border-box;width:100%;max-width:34em;
+          margin:0 auto;padding:0;text-indent:0;text-align:left;letter-spacing:0}
+        .ltxt.playbook p.play-speech{margin-top:1.05em}
+        .ltxt.playbook p.play-text{margin-top:.3em}
+        .ltxt.playbook p.play-speech.play-verse{margin-top:.9em}
+        .ltxt.playbook p.play-text.play-verse{margin-top:0}
+        .ltxt.playbook .play-head{display:block;text-align:center;line-height:1.35;margin-bottom:.2em;padding:0 46px}
+        .ltxt.playbook .play-head .play-dash{display:none}
+        .ltxt.playbook .play-speaker{font-family:inherit;font-size:.84em;font-weight:500;letter-spacing:.17em;
+          text-transform:uppercase;color:var(--ink)}
+        .ltxt.playbook .play-head .play-dir{font-size:.95em}
+        .ltxt.playbook .play-dir{font-style:italic;color:var(--ink-2)}
+        .ltxt.playbook p.play-stage{font-style:italic;font-size:.95em;line-height:1.5;color:var(--ink-2);
+          max-width:30em;margin-top:1em;text-align:justify;text-align-last:center;hyphens:auto}
+        .ltxt.playbook p.play-castHead{text-align:center;text-transform:uppercase;font-size:.82em;
+          letter-spacing:.24em;color:var(--ink-2);margin-top:1em;margin-bottom:1.2em}
+        .ltxt.playbook p.play-cast{max-width:28em;margin-top:.3em;padding-left:1.6em;text-indent:-1.6em;line-height:1.4}
+        .ltxt.playbook p.play-cast .play-speaker{letter-spacing:.1em}
+        .ltxt.playbook p.play-cast .play-dash{padding:0 .3em}
+        .ltxt.playbook p.play-sceneHead{text-align:center;text-transform:uppercase;font-family:inherit;
+          font-size:.9em;letter-spacing:.24em;color:var(--ink);border:0;margin-top:2.4em;margin-bottom:.6em}
+        .ltxt.playbook p.play-sceneHead::before{content:"";display:block;width:52px;margin:0 auto 1.2em;border-top:1px solid var(--rule)}
+        /* Both marks stand in the margin beside the speaker's name, which is
+           centred and leaves them room at any width. */
+        .ltxt.playbook p.play-speech>.pjump,.ltxt.playbook p.play-speech>.pbm{position:absolute;float:none;margin:0;top:.1em;left:0;text-indent:0}
+        .ltxt.playbook p.play-speech>.pbm{left:23px}
+        @media(min-width:901px){
+          .ltxt.playbook p[class*="play-"]{max-width:38em;padding:0 46px}
+          .ltxt.playbook p.play-stage{max-width:40em;padding:0 calc(46px + 2em)}
+          .ltxt.playbook p.play-cast{max-width:38em;padding:0 46px 0 calc(46px + 4.6em)}
+          .ltxt.playbook p.play-castHead{max-width:46.3em}
+          .ltxt.playbook p.play-sceneHead{max-width:42.2em}
+          .ltxt.playbook .play-head{padding:0}
+        }
+        @media(max-width:600px){
+          .ltxt.playbook{font-size:19.5px}
+          .lch-heading.playbook{font-size:21px;letter-spacing:.14em}
+          .ltxt.playbook p.play-stage{padding:0 1em;text-align:center}
+        }
+        /* The English column of a play, set the same way. */
+        .ltxt.playbook .dual-en{font-family:'EB Garamond','Literata',Georgia,serif;position:relative;
+          box-sizing:border-box;max-width:38em;margin:1.05em auto 0;text-indent:0;text-align:left}
+        .ltxt.playbook .dual-en.en-stage{font-style:italic;text-align:center}
+        .ltxt.playbook .dual-en.en-speech>.pjump{position:absolute;float:none;margin:0;top:.1em;left:0}
+        @media(min-width:901px){.ltxt.playbook .dual-en{padding:0 46px}}
         .ltxt p.pbyline,.dual-ru.pbyline{text-align:center;text-indent:0;font-style:italic;font-size:.95em;
           line-height:1.4;color:var(--ink-2);padding:0 .5em}
         .ltxt p.psub,.dual-ru.psub{text-align:center;text-indent:0;font-family:var(--display);
@@ -28144,7 +28245,7 @@ quizMode ? (
                           );
                         })()}
                         {curChapter.heading && (
-                          <div className="lch-heading" style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+                          <div className={"lch-heading" + (playOn ? " playbook" : "")} style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
                             <span>{curChapter.heading}</span>
                             {curChapter.youtubeUrl && !curChapter.youtubeId && (
                               <a href={curChapter.youtubeUrl} target="_blank" rel="noopener noreferrer"
@@ -28172,7 +28273,7 @@ quizMode ? (
                           }
                           if (!lbl && !credit) return null;
                           return (
-                            <div className="lch-en">
+                            <div className={"lch-en" + (playOn ? " playbook" : "")}>
                               {lbl}{lbl && credit ? " — " : ""}{credit ? <i>{credit}</i> : null}
                             </div>
                           );
@@ -28229,7 +28330,7 @@ quizMode ? (
                             })}
                           </nav>
                         )}
-                        <div className="ltxt" ref={ltxtRef}>
+                        <div className={"ltxt" + (playOn ? " playbook" : "")} ref={ltxtRef}>
                           {renderLit(curChapter.text)}
                           <AnnotLayer rootRef={ltxtRef} items={annItems} tool={annTool} inkColor={inkColor}
                             onInk={addInk} onErase={eraseInk} onMarker={openMarker}
