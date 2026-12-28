@@ -1,16 +1,13 @@
-// Serverless function: word definitions from the Yandex Dictionary API,
-// with English Wiktionary as a free, keyless second tier behind it.
+// Serverless function: word definitions. English Wiktionary answers first; the
+// Yandex Dictionary API, where a key is set, is asked when it has nothing; then
+// the Russian Викисловарь. (Yandex led until Dec 28 2026.)
 //
 // The old path sent every word tap through Gemini (/api/chat). This endpoint
-// replaces that with a real dictionary: instant, deterministic, and free
-// (10,000 lookups/day on the free key). Words Yandex has never heard of —
-// archaic, dialect and literary forms, which is most of what a 19th-century
-// novel throws at you — fall through to Wiktionary instead of to an AI.
+// replaces that with real dictionaries: deterministic, free, and never an AI.
 //
-// Required env var on Vercel:
-//   YANDEX_DICT_KEY — free key from https://yandex.com/dev/dictionary/keys/get/
-// Optional:
-//   WIKTIONARY_FALLBACK — set to "0" to switch the second tier off.
+// Optional env vars on Vercel:
+//   YANDEX_DICT_KEY — turns the Yandex tier on (10,000 lookups/day, free key)
+//   WIKTIONARY_FALLBACK — set to "0" to switch English Wiktionary off.
 //
 // Notes:
 // - MORPHO flag (0x0004) makes Yandex accept inflected forms: looking up
@@ -872,17 +869,6 @@ export default async function handler(req, res) {
         const live = await existingTitles(forms.filter(function (f) { return cands.indexOf(f) < 0; }), ctrlP.signal);
         live.slice(0, 2).forEach(function (f) { cands.push(f); });
       } catch (e) { /* the printed form is still tried */ }
-      if (process.env.YANDEX_DICT_KEY) {
-        for (const c of cands.concat(forms.slice(1, 3).filter(function (f) { return cands.indexOf(f) < 0; }))) {
-          const defs = await yandexLookup(c, "ru-en", ctrlP.signal);
-          if (defs.length) {
-            const entry = buildEntry(defs, pr, c);
-            res.setHeader("Cache-Control", "public, s-maxage=604800, stale-while-revalidate=86400");
-            return res.status(200).json(Object.assign({ phrase: pr }, entry));
-          }
-        }
-      }
-
       if (process.env.WIKTIONARY_FALLBACK !== "0") {
         for (const c of cands) {
           const pack = await wiktFetch(c, ctrlP.signal);
@@ -894,6 +880,16 @@ export default async function handler(req, res) {
           if (built) {
             res.setHeader("Cache-Control", "public, s-maxage=604800, stale-while-revalidate=86400");
             return res.status(200).json(Object.assign({ phrase: pr }, built));
+          }
+        }
+      }
+      if (process.env.YANDEX_DICT_KEY) {
+        for (const c of cands.concat(forms.slice(1, 3).filter(function (f) { return cands.indexOf(f) < 0; }))) {
+          const defs = await yandexLookup(c, "ru-en", ctrlP.signal);
+          if (defs.length) {
+            const entry = buildEntry(defs, pr, c);
+            res.setHeader("Cache-Control", "public, s-maxage=604800, stale-while-revalidate=86400");
+            return res.status(200).json(Object.assign({ phrase: pr }, entry));
           }
         }
       }
@@ -1123,28 +1119,8 @@ export default async function handler(req, res) {
       console.warn("[define] glossary unavailable:", (e && e.message) || e);
     }
 
-    let defs = [], matchedForm = "", yandexErr = null;
-    if (process.env.YANDEX_DICT_KEY) {
-      try {
-        for (const cand of candidates) {
-          defs = await yandexLookup(cand, "ru-en", ctrl.signal);
-          if (defs.length) { matchedForm = cand; break; }
-        }
-      } catch (e) {
-        // A Yandex outage or an exhausted daily quota must not take the whole
-        // lookup down — Wiktionary can still answer. Keep the error and
-        // rethrow it only if that tier comes up empty as well.
-        if (e && e.name === "AbortError") throw e;
-        yandexErr = e;
-        defs = [];
-        trace.push("yandex:error " + ((e && e.message) || e));
-      }
-    } else {
-      trace.push("yandex:no-key");
-    }
-    if (!defs.length && !yandexErr) trace.push("yandex:miss");
-
-    if (!defs.length) {
+    let yandexErr = null;
+    {
       // -- Lemma resolution ----------------------------------------------------
       // The Wiktionary tiers are keyed by page title and have no morphology of
       // their own, so an inflected click («банковал», «фраера») would miss even
@@ -1241,31 +1217,6 @@ export default async function handler(req, res) {
           .filter(function (w, i, arr) { return w && arr.indexOf(w) === i; });
       };
 
-      // Yandex is the best answer this stack has, and its MORPHO search does
-      // not reach every form — «фраера», «кипежнулся», «рамсы» all come back
-      // empty even where the lemma has a full entry. The lemma has just been
-      // resolved, so ask again with it. A real bilingual entry beats a
-      // Wiktionary inflection note, which is what the reader was getting.
-      if (lemmas.length && process.env.YANDEX_DICT_KEY && !yandexErr) {
-        for (const lem of lemmas) {
-          if (lem === lower || lem === deyo || timeLeft() < 1800) break;
-          try {
-            const lemDefs = await yandexLookup(lem, "ru-en", ctrl.signal);
-            if (lemDefs.length) {
-              trace.push("yandex:lemma-hit " + lem);
-              const rd = readingsFromYandex(lemDefs);
-              for (const r of readings) addReading(rd, r.lemma, r.pos, r.note);
-              return sendYandex(res, lemDefs, word, lem, ctrl.signal, rd);
-            }
-          } catch (e) {
-            if (e && e.name === "AbortError") throw e;
-            trace.push("yandex:lemma-error " + ((e && e.message) || e));
-            break;
-          }
-        }
-        trace.push("yandex:lemma-miss");
-      }
-
       if (wiktEnabled && timeLeft() > 1500) {
         const wiktCands = candsWith(lemma);
         let wikt = null;
@@ -1289,6 +1240,38 @@ export default async function handler(req, res) {
         }
       } else if (wiktEnabled) {
         trace.push("enwikt:skipped-no-time");
+      }
+
+      // -- 2. Yandex -----------------------------------------------------------
+      // Second, on the site that has a key (Dave's ruling: Wiktionary first).
+      // Ahead of Викисловарь because its answer is in English. The word as
+      // tapped, then its spellings, then the headword just resolved: MORPHO
+      // does not reach every form — «фраера», «кипежнулся» come back empty.
+      if (process.env.YANDEX_DICT_KEY) {
+        let tried = 0;
+        for (const cand of candidates.concat(lemmas).filter(function (w, i, a) { return w && a.indexOf(w) === i; })) {
+          if (timeLeft() < 1800) { trace.push("yandex:skipped-no-time"); break; }
+          try {
+            tried++;
+            const defs = await yandexLookup(cand, "ru-en", ctrl.signal);
+            if (defs.length) {
+              trace.push("yandex:hit " + cand);
+              const rd = readingsFromYandex(defs);
+              for (const r of readings) addReading(rd, r.lemma, r.pos, r.note);
+              return sendYandex(res, defs, word, cand, ctrl.signal, rd);
+            }
+          } catch (e) {
+            // An outage or a spent daily quota must not take the lookup down:
+            // Викисловарь can still answer. Rethrown only if nothing does.
+            if (e && e.name === "AbortError") throw e;
+            yandexErr = e;
+            trace.push("yandex:error " + ((e && e.message) || e));
+            break;
+          }
+        }
+        if (tried && !yandexErr) trace.push("yandex:miss");
+      } else {
+        trace.push("yandex:no-key");
       }
 
       // -- 3. ru.wiktionary ---------------------------------------------------
@@ -1533,24 +1516,6 @@ export default async function handler(req, res) {
       });
     }
 
-    // Yandex answered. If what it answered with is a different word from what
-    // was clicked — an inflected form — the same spelling may belong to a
-    // second headword Yandex did not mention (its MORPHO search stops at the
-    // first article as often as not). One look at the form's own Wiktionary
-    // page lists every word it can be, and that is what the chip row needs.
-    let yReadings = readingsFromYandex(defs);
-    const yLemma = String((defs[0] && defs[0].text) || "").toLowerCase();
-    const inflected = yLemma && yLemma !== lower && yLemma !== deyo;
-    if (wiktEnabled && (inflected || yReadings.length > 1) && timeLeft() > 2500) {
-      try {
-        const surfacePack = await wiktFetch(lower, ctrl.signal);
-        for (const r of readingsFromWikt(surfacePack, lower)) addReading(yReadings, r.lemma, r.pos, r.note);
-        trace.push("readings:" + yReadings.length);
-      } catch (e) {
-        if (e && e.name === "AbortError") throw e;
-      }
-    }
-    return sendYandex(res, defs, word, matchedForm, ctrl.signal, yReadings);
   } catch (err) {
     const ys = err && err.yandexStatus;
     if (ys === 401 || ys === 402) {
