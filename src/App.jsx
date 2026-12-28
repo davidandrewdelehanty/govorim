@@ -22,6 +22,7 @@ import { authorInfo, authorSrc, authorCropStyle, AUTHOR_EN } from "./authors.js"
 import IMAGE_MAP from "./image-map.json";
 import COURSE_PICS from "./course-pictures.json";
 import { alignBook, parseCues } from "./ownsync.js";
+import AUDIO_START from "./audio-start.json";
 import { readingClock, wordsPerParagraph } from "./follow.js";
 import { mergePlace, placeOfWord } from "../lib/place.js";
 // The numeral tables of the DLI Grammar Reference Book, Lessons 70–72, as printed.
@@ -1334,6 +1335,58 @@ function OwnAudio(props) {
   );
 }
 
+function shownPara(n) {
+  for (; n >= 0; n--) {
+    var all = document.querySelectorAll('[id="sp' + n + '"]');
+    for (var i = 0; i < all.length; i++) if (all[i].getClientRects().length) return all[i];
+  }
+  return null;
+}
+// What scrolls, and how far down it the line being read should sit.
+function readingLine(el) {
+  // The one with the furthest to go. The two-column English layout scrolls
+  // sideways, which makes it count as a vertical scroller too, with a few
+  // pixels of travel: taking the first one found could stop the page dead.
+  var most = 4, page = document.scrollingElement || document.documentElement;
+  var box = null;
+  for (var up = el.parentElement; up && up !== document.body && up !== page; up = up.parentElement) {
+    var room = up.scrollHeight - up.clientHeight;
+    if (room > most && /auto|scroll/.test(getComputedStyle(up).overflowY)) { most = room; box = up; }
+  }
+  if (box && page.scrollHeight - page.clientHeight > most &&
+      getComputedStyle(page).overflowY !== "hidden") box = null;
+  var r = box && box.getBoundingClientRect();
+  var top = r ? Math.max(0, r.top) : 0, bottom = r ? Math.min(window.innerHeight, r.bottom) : window.innerHeight;
+  // On a phone the player is pinned over the top of the text.
+  var px = el.parentElement.getBoundingClientRect();
+  Array.prototype.forEach.call(document.querySelectorAll(".chvid-dock .chvid, .chvid-dock .chvid-scrub"), function(d) {
+    var q = d.getBoundingClientRect();
+    if (q.height && q.left < px.right && q.right > px.left && q.bottom > top && q.bottom < bottom * 0.75) top = q.bottom;
+  });
+  return { box: box, line: top + (bottom - top) * 0.3 };
+}
+
+// Where the recording begins, for chapters that open with something it does
+// not read: an epigraph, a dedication, a publisher's note. The list
+// (src/audio-start.json: book file → chapter → opening words) holds only
+// chapters checked one by one: nothing above that paragraph is story, and the
+// chapter's stretch of the recording starts on it to within three seconds.
+// The words are compared again here, so an edited text or a moved jump point
+// switches the entry off rather than sending the reader to the wrong place.
+// Returns a paragraph number, or -1.
+function audioStartPara(filename, cidx, text, marks, start) {
+  var base = String(filename || "").split("/").pop().replace(/\.[^.]+$/, "");
+  var want = (AUDIO_START[base] || {})[String(cidx)];
+  if (!want || !marks) return -1;
+  var flat = function(t) { return String(t || "").replace(/[\s\u200e]+/g, " ").trim(); };
+  var paras = String(text || "").split(/\n{2,}/).filter(function(p){ return p.trim(); });
+  for (var i = 1; i < paras.length && i < 15; i++) {
+    if (flat(paras[i]).indexOf(want) !== 0) continue;
+    return typeof marks[i] === "number" && Math.abs(marks[i] - (start || 0)) <= 3 ? i : -1;
+  }
+  return -1;
+}
+
 function ChapterVideo(props) {
   // props.ctrl, when given, is a ref the page can drive the player through —
   // the jump-here buttons in the text seek with it. Filled when the player is
@@ -1595,6 +1648,40 @@ function ChapterVideo(props) {
     names.forEach(function(n){ window.addEventListener(n, hold, { passive: true, capture: true }); });
     return function(){ names.forEach(function(n){ window.removeEventListener(n, hold, { capture: true }); }); };
   }, [follow, canFollow]);
+  // Pressing play at the top of a chapter whose first lines are not in the
+  // recording brings up the paragraph the recording begins with. Once a
+  // chapter, only from its beginning, and never upwards.
+  var placed = useRef("");
+  var storyAt = typeof props.storyAt === "number" ? props.storyAt : -1;
+  useEffect(function() {
+    var key = id + ":" + start;
+    if (!playing || storyAt < 1 || placed.current === key) return;
+    var again = null, tries = 0, touched = false, touch = function() { touched = true; };
+    var go = function(near) {
+      var el = document.getElementById("sp" + storyAt);
+      if (touched || !el || !el.getClientRects().length) return;
+      var m = readingLine(el), by = el.getBoundingClientRect().top - m.line;
+      if (by > near) (m.box || window).scrollBy({ top: by, behavior: "smooth" });
+    };
+    window.addEventListener("wheel", touch, { passive: true });
+    window.addEventListener("touchmove", touch, { passive: true });
+    // The player can report an old time for a moment after it starts.
+    var look = function() {
+      var t = -1; try { t = player.current.getCurrentTime() || 0; } catch (e) {}
+      if (t < start - 3) { if (++tries < 20) again = setTimeout(look, 250); return; }
+      placed.current = key;
+      if (t > (props.marks || {})[storyAt] + 15) return;
+      if (follow) return;                          // autoscroll goes there itself
+      go(0);
+      // The player shrinks as it docks, which moves the text: look once more.
+      again = setTimeout(function() { go(30); }, 1200);
+    };
+    look();
+    return function() {
+      clearTimeout(again);
+      window.removeEventListener("wheel", touch); window.removeEventListener("touchmove", touch);
+    };
+  }, [playing, storyAt, start, id]);
   // One small step a frame towards the words being read. The time comes from
   // the player and is carried forward between its reports, so the page moves
   // as evenly as the reading does.
@@ -1602,36 +1689,7 @@ function ChapterVideo(props) {
     if (!follow || !playing || !clock) return;
     var frame = 0, then = 0, told = -1, toldAt = 0, owed = 0, box = null, line = 0, looked = 0;
     var target = null, off = 0;   // the paragraph being read, and how far the page is from it
-    var shownPara = function(n) {
-      for (; n >= 0; n--) {
-        var all = document.querySelectorAll('[id="sp' + n + '"]');
-        for (var i = 0; i < all.length; i++) if (all[i].getClientRects().length) return all[i];
-      }
-      return null;
-    };
-    // What scrolls, and how far down it the line being read should sit.
-    var measure = function(el) {
-      // The one with the furthest to go. The two-column English layout scrolls
-      // sideways, which makes it count as a vertical scroller too, with a few
-      // pixels of travel: taking the first one found could stop the page dead.
-      var most = 4, page = document.scrollingElement || document.documentElement;
-      box = null;
-      for (var up = el.parentElement; up && up !== document.body && up !== page; up = up.parentElement) {
-        var room = up.scrollHeight - up.clientHeight;
-        if (room > most && /auto|scroll/.test(getComputedStyle(up).overflowY)) { most = room; box = up; }
-      }
-      if (box && page.scrollHeight - page.clientHeight > most &&
-          getComputedStyle(page).overflowY !== "hidden") box = null;
-      var r = box && box.getBoundingClientRect();
-      var top = r ? Math.max(0, r.top) : 0, bottom = r ? Math.min(window.innerHeight, r.bottom) : window.innerHeight;
-      // On a phone the player is pinned over the top of the text.
-      var px = el.parentElement.getBoundingClientRect();
-      Array.prototype.forEach.call(document.querySelectorAll(".chvid-dock .chvid, .chvid-dock .chvid-scrub"), function(d) {
-        var q = d.getBoundingClientRect();
-        if (q.height && q.left < px.right && q.right > px.left && q.bottom > top && q.bottom < bottom * 0.75) top = q.bottom;
-      });
-      line = top + (bottom - top) * 0.3;
-    };
+    var measure = function(el) { var m = readingLine(el); box = m.box; line = m.line; };
     var step = function(now) {
       frame = requestAnimationFrame(step);
       var dt = Math.min(0.1, (now - then) / 1000); then = now;
@@ -27777,6 +27835,7 @@ quizMode ? (
                               end={curChapter.youtubeEnd}
                               ctrl={ytCtrlRef} paused={!!(popup || enPop)}
                               marks={paraSync}
+                              storyAt={audioStartPara(bookMeta.filename, cidx, curChapter.text, paraSync, curChapter.youtubeStart)}
                               text={curChapter.text || ""}
                               book={bookMeta.title || ""}
                               title={curChapter.heading || bookMeta.title || "Video"} />
