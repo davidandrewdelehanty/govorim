@@ -20582,7 +20582,10 @@ quizMode ? (
            being later, took the click meant for the ▶ — opening its menu
            instead of playing. The flag now stands one slot further out, and
            the ▶ has a larger target and the top of the stack. */
-        @media(min-width:901px){.pjump+.pbm{margin-left:-52px}}
+        @media(min-width:901px){.pjump+.pbm{margin-left:-52px}
+          /* The pane beside the English clips anything hung to its left, so
+             there the flag stands after the ▶, as it does on a phone. */
+          .dual-ru-flow .pjump+.pbm{margin-left:-2px}}
         .pjump{position:relative;z-index:2}
         .pjump::after{content:"";position:absolute;inset:-7px -3px}
         /* Two marks, one slot. The play-from-here arrow and the bookmark flag
