@@ -24,6 +24,7 @@ import COURSE_PICS from "./course-pictures.json";
 import { alignBook, parseCues } from "./ownsync.js";
 import AUDIO_START from "./audio-start.json";
 import EPIGRAPHS from "./epigraphs.json";
+import VERSE_BREAKS from "./verse-breaks.json";
 import { readingClock, wordsPerParagraph } from "./follow.js";
 import { mergePlace, placeOfWord } from "../lib/place.js";
 // The numeral tables of the DLI Grammar Reference Book, Lessons 70–72, as printed.
@@ -2209,6 +2210,20 @@ function inlineDirections(t, from) {
     }
   }
   return ranges;
+}
+
+// Where the printed verse lines of a speech begin, for a verse play whose book
+// file runs each speech together. Recorded by tools/verse_breaks.py against the
+// text as it stood, so a paragraph that has since changed comes back null and is
+// drawn as it always was. Offsets count characters other than spaces, stress
+// marks and footnote numbers.
+function verseLines(text) {
+  var str = String(text), at = [], skip = {}, m, re = /\[\d+\]/g;
+  while ((m = re.exec(str))) for (var k = 0; k < m[0].length; k++) skip[m.index + k] = true;
+  for (var i = 0; i < str.length; i++) if (!skip[i] && !/[\s\u0301]/.test(str[i])) at.push(i);
+  var key = str.replace(/[^А-Яа-яЁё]/g, "").toLowerCase().replace(/ё/g, "е").slice(0, 24) + ":" + at.length;
+  var found = VERSE_BREAKS[key];
+  return found ? found.map(function(b){ return { at: at[b[0]], dir: !!b[1], step: b[2] }; }) : null;
 }
 
 // The English of a play, set to match the Russian beside it. The translations
@@ -9178,6 +9193,19 @@ export default function App() {
   // shape of the chapter on screen — who speaks, what is a stage direction,
   // which lines are the cast list. Both are display-only.
   var playOn = !!(bookMeta && bookMeta.play) && !singlePageMode;
+  // Verse: whether this chapter is mostly poetry, and half the width of its
+  // longer lines, which is where the column has to start to stand centred.
+  var verseShape = useMemo(function() {
+    var ch = chapters[cidx];
+    var idx = (ch && ch.verseIdx) || [];
+    if (!idx.length) return { book: false, half: null };
+    var paras = String(ch.text || "").split("\n\n");
+    var lens = idx.map(function(i){ return (paras[i] || "").replace(/\u0301/g, "").length; })
+      .sort(function(a, b){ return a - b; });
+    // Nearly the longest: one stray long line should not drag the column left.
+    var wide = Math.max(18, Math.min(62, lens[Math.floor((lens.length - 1) * 0.92)]));
+    return { book: !playOn && idx.length > paras.length * 0.6, half: (wide * 0.29).toFixed(2) + "rem" };
+  }, [chapters, cidx, playOn]);
   var playNames = useMemo(function() {
     if (!playOn) return null;
     return playSpeakerNames((chapters || []).map(function(c){ return chapterParagraphs(c.text); }));
@@ -16666,8 +16694,8 @@ export default function App() {
         var midStanza = vIdxs.indexOf(entry.chIdx) !== -1 && vIdxs.indexOf(entry.chIdx - 1) !== -1
           && !((curChapter.stanzaEndIdx || []).indexOf(entry.chIdx - 1) !== -1);
         var isByline = !!(curChapter && curChapter.bylineIdx && curChapter.bylineIdx.indexOf(entry.chIdx) !== -1);
-        // An epigraph gets one set too, beside its first line.
-        var noMarks = midStanza || isByline || (epi && !(epi.first && epi.k === "q")) || !!(curChapter && curChapter.titleIdx && curChapter.titleIdx.indexOf(entry.chIdx) !== -1);
+        // Epigraph lines keep theirs: each is a jump point into the recording.
+        var noMarks = midStanza || isByline || !!(curChapter && curChapter.titleIdx && curChapter.titleIdx.indexOf(entry.chIdx) !== -1);
         var jumpBtn = (!noMarks && typeof jumpSec === "number") ? (
           <button className="pjump" type="button" data-annot-keep="" data-sec={jumpSec} data-pi={entry.chIdx}
             title={"Play from here — " + fmtClock(jumpSec - (curChapter.youtubeStart || 0))}
@@ -16743,7 +16771,8 @@ export default function App() {
                   for (var d = 0; d < dirs.length; d++) if (a < dirs[d][1] && b > dirs[d][0]) return true;
                   return false;
                 };
-                var elems = [];
+                var elems = [], elemAt = [];
+                var verse = /gore-ot-uma/.test((bookMeta && bookMeta.filename) || "") ? verseLines(paraText) : null;
                 // Punctuation between words can straddle a direction's bracket
                 // (". (" or ") "), so it is cut at the brackets and only the
                 // part inside them is set as a direction.
@@ -16753,12 +16782,16 @@ export default function App() {
                     var at = dirs[d][c] - a;
                     if (at > from && at < to) cuts.push(at);
                   }
+                  for (c = 0; verse && c < verse.length; c++) {
+                    if (verse[c].at - a > from && verse[c].at - a < to) cuts.push(verse[c].at - a);
+                  }
                   cuts.sort(function(x, y){ return x - y; });
                   for (c = 0; c + 1 < cuts.length; c++) {
                     var piece = playPunct(tk.text.slice(cuts[c], cuts[c + 1]));
                     if (!piece) continue;
                     var mid = a + cuts[c], isDir = false;
                     for (d = 0; d < dirs.length; d++) if (mid >= dirs[d][0] && mid < dirs[d][1]) isDir = true;
+                    elemAt[elems.length] = mid;
                     elems.push(<span key={key + "-" + c} className={isDir ? "play-dir" : undefined}>{enWords(piece)}</span>);
                   }
                 };
@@ -16785,6 +16818,7 @@ export default function App() {
                     } else {
                       clickPlay = (function(w, pos){ return function(e){ defWord(w, e, pos); }; })(tk.text, tk.start);
                     }
+                    elemAt[elems.length] = tk.start - paraBase;
                     elems.push(
                       <span key={i}
                         className={"rw" + (hl ? " rwhl" : "") + (inName ? " play-speaker" : "")
@@ -16811,11 +16845,23 @@ export default function App() {
                 // A speech is set as a printed script sets it: who speaks on a
                 // line of its own, then what they say. Only a wrapper is added;
                 // the characters on the page are the same.
-                if (playKind.kind === "speech" && headEnd) {
-                  return [<span key="head" className="play-head">{elems.slice(0, headEnd)}</span>]
-                    .concat(elems.slice(headEnd));
+                var headN = playKind.kind === "speech" ? headEnd : 0;
+                var body = elems.slice(headN);
+                // Verse is set line by line, a line shared between two
+                // speakers stepped across to where the first one left off.
+                if (verse) {
+                  var lines = verse.map(function(){ return []; });
+                  for (var ei = headN, li = 0; ei < elems.length; ei++) {
+                    while (elemAt[ei] !== undefined && li + 1 < verse.length && elemAt[ei] >= verse[li + 1].at) li++;
+                    lines[li].push(elems[ei]);
+                  }
+                  body = lines.map(function(line, n) {
+                    return <span key={"v" + n} className={verse[n].dir ? "vstage" : "vline"}
+                      style={verse[n].step ? { "--step": verse[n].step } : undefined}>{line}</span>;
+                  });
                 }
-                return elems;
+                if (!headN) return body;
+                return [<span key="head" className="play-head">{elems.slice(0, headN)}</span>].concat(body);
               }
               // Regular paragraph rendering.
               var drawn = para.map(function(tk, i) {
@@ -17051,18 +17097,44 @@ export default function App() {
         });
       });
     }
+    // What there is to say about the English is said at the head of the English:
+    // the translation's own chapter label, its published title and translator,
+    // the translator's note on the first page, and any note on this chapter.
+    // Nothing of it stands over the Russian.
+    var enIntro = function() {
+      if (!bookMeta) return null;
+      var lbl = bookMeta.parallelEn
+        ? ((proseEn && proseEn._title) || enChapterLabel(curChapter && curChapter.heading)) : "";
+      var credit = "";
+      if (bookMeta.parallelEn && bookMeta.enTitle) {
+        credit = bookMeta.enTitle;
+        if (bookMeta.translator) credit += ", translated by " + bookMeta.translator;
+      } else if (bookMeta.parallelEn && bookMeta.translator) {
+        credit = "translated by " + bookMeta.translator;
+      }
+      // The catalogue's notes tell a reader how to get to the English; a reader
+      // who is looking at it has done that.
+      var book = String(bookMeta.translationNote || "").replace(/\s*Swipe right on the text[^.]*\./g, "").trim();
+      var trim = function(t) { return String(t).replace(/\s+/g, " ").trim().slice(0, 60); };
+      var note = (proseEn && proseEn._note && pidx === 0) ? proseEn._note : "";
+      // A chapter note that only repeats the book's note is not shown twice.
+      if (note && bookMeta.translationNote && trim(note) === trim(bookMeta.translationNote)) note = "";
+      return [
+        (lbl || credit) ? (
+          <div key="lbl" className={"lch-en" + (playOn ? " playbook" : "")}>
+            {lbl}{lbl && credit ? " — " : ""}{credit ? <i>{credit}</i> : null}
+          </div>
+        ) : null,
+        (book && cidx === 0 && pidx === 0) ? <div key="tnote" className="pmt tnote">{book}</div> : null,
+        note ? <div key="note" className="pmt tnote">{note}</div> : null
+      ];
+    };
     if (dualActive) {
       // Horizontal slide viewport: full-width RU pane on screen, EN pane one
       // swipe / shift-scroll to the right, snap points at each pane edge.
       return (
         <div className="dual-outer">
           <div className="dual-hint">{targetLang === "en" ? "⇄ Русский" : "⇄ English"}</div>
-          {/* The translator's note introduces the translation once, on the
-              first section — repeating it above every chapter turns it into
-              boilerplate the reader learns to scroll past. */}
-          {bookMeta && bookMeta.translationNote && cidx === 0 && pidx === 0 && (
-            <div className="pmt tnote">{bookMeta.translationNote}</div>
-          )}
           <div className="dual-scroll" ref={dualRef} onScroll={onDualScroll}>
             <div className={"dual-grid" + (flowEn ? " flow" : "")}>
               {/* One grid item per column, not one per paragraph.
@@ -17082,6 +17154,7 @@ export default function App() {
               {flowEn && flowEnBlocks && flowEnBlocks.length > 0 && (
                 <div className="dual-en-flow" lang="en"
                      style={{gridColumn: enFirst ? 1 : 2, gridRow: 1}}>
+                  {enIntro()}
                   {flowEnBlocks.map(function(t, i) {
                     if (t && typeof t === "object") {
                       return <p key={i} className="dual-en" data-enk={cidx + ":" + pidx + ":" + i}><span className="bible-en-vno">{t.n}</span> {enWords(t.t)}</p>;
@@ -20365,21 +20438,32 @@ quizMode ? (
         .ltxt p,.dual-ru{font-variant-numeric:oldstyle-nums}
         /* A poem inside prose: set as verse — no first-line indent, the block
            stepped in from the margin, lines close together, a gap per stanza. */
-        /* Verse set as a printed book sets it: a column of lines standing in
-           the middle of the measure (the left edge stays straight, so the
-           block is centred, not each line), close leading, a gap per stanza,
-           and a hanging indent so a line too long for the screen carries on
-           visibly indented rather than looking like a new line. */
-        .ltxt p.pverse,.dual-ru.pverse{text-indent:-1.4em;padding-left:calc(max(1.6em, 50% - 13em) + 1.4em);
-          padding-right:1em;line-height:1.5;font-size:.97em;position:relative}
-        /* The one bookmark / play mark a stanza keeps hangs in the margin to
-           the left of the verse column instead of pushing its line in. */
-        .ltxt p.pverse>.pbm,.ltxt p.pverse>.pjump,.dual-ru.pverse>.pbm,.dual-ru.pverse>.pjump{
-          position:absolute;left:calc(max(1.6em, 50% - 13em) - 1.2em);top:.2em;float:none;margin:0}
+        /* Verse set as a printed book of poems sets it: a book face, a column
+           of lines standing in the middle of the measure (straight left edge,
+           close leading, a gap per stanza), and a hanging indent so a line too
+           long for the screen carries on visibly indented. --vhalf is half the
+           width of the poem's own longer lines, worked out from the text. */
+        .ltxt p.pverse:not(.pepi),.dual-ru.pverse:not(.pepi){
+          font-family:'EB Garamond','Literata',Georgia,serif;font-size:1.15em;line-height:1.5;
+          position:relative;box-sizing:border-box;width:100%;text-align:left;
+          text-indent:-1.2em;padding-left:calc(max(52px, 50% - var(--vhalf, 8rem)) + 1.2em);padding-right:.6em}
+        /* The play mark and the bookmark stand side by side in the margin to
+           the left of the column, neither on top of the other. */
+        .ltxt p.pverse:not(.pepi)>.pjump,.ltxt p.pverse:not(.pepi)>.pbm,
+        .dual-ru.pverse:not(.pepi)>.pjump,.dual-ru.pverse:not(.pepi)>.pbm{
+          position:absolute;float:none;margin:0;top:.15em;text-indent:0;
+          left:calc(max(52px, 50% - var(--vhalf, 8rem)) - 50px)}
+        .ltxt p.pverse:not(.pepi)>.pbm,.dual-ru.pverse:not(.pepi)>.pbm{
+          left:calc(max(52px, 50% - var(--vhalf, 8rem)) - 27px)}
         @media(max-width:600px){
-          .ltxt p.pverse,.dual-ru.pverse{padding-left:2.4em;padding-right:.4em}
-          .ltxt p.pverse>.pbm,.ltxt p.pverse>.pjump,.dual-ru.pverse>.pbm,.dual-ru.pverse>.pjump{left:.1em}
+          .ltxt p.pverse:not(.pepi),.dual-ru.pverse:not(.pepi){font-size:1.08em;padding-right:0}
         }
+        /* The poem's title, and the numbers of its parts. */
+        .lch-heading.versebook{justify-content:center;text-align:center;
+          font-family:'EB Garamond','Old Standard TT',Georgia,serif;font-weight:500;font-size:31px;margin:18px 0 8px}
+        .lch-heading.versebook::after{content:"";flex-basis:100%;height:1px;background:linear-gradient(var(--rule),var(--rule)) center/52px 1px no-repeat;margin:2px 0 14px}
+        .ltxt.versebook p.psub,.ltxt.versebook .dual-ru.psub{font-family:'EB Garamond',Georgia,serif;font-weight:500;letter-spacing:.14em}
+        .ltxt.versebook .dual-en{font-family:'EB Garamond','Literata',Georgia,serif;font-size:1.12em;line-height:1.55}
         /* The book's title at the head of its text, and headings inside a
            chapter (FB2 <subtitle>): centred and set in the display face. */
         .ltxt p.pbooktitle,.dual-ru.pbooktitle{text-align:center;text-indent:0;font-family:var(--display);
@@ -20433,7 +20517,9 @@ quizMode ? (
           max-width:30em;margin-top:1em;text-align:justify;text-align-last:center;hyphens:auto}
         .ltxt.playbook p.play-castHead{text-align:center;text-transform:uppercase;font-size:.82em;
           letter-spacing:.24em;color:var(--ink-2);margin-top:1em;margin-bottom:1.2em}
-        .ltxt.playbook p.play-cast{max-width:28em;margin-top:.3em;padding-left:1.6em;text-indent:-1.6em;line-height:1.4}
+        .ltxt.playbook p.play-cast{max-width:28em;margin-top:.3em;padding-left:calc(46px + 1.2em);text-indent:-1.2em;line-height:1.4}
+        .ltxt.playbook p.play-cast>.pjump,.ltxt.playbook p.play-cast>.pbm{position:absolute;float:none;margin:0;top:.1em;left:0;text-indent:0}
+        .ltxt.playbook p.play-cast>.pbm{left:23px}
         .ltxt.playbook p.play-cast .play-speaker{letter-spacing:.1em}
         .ltxt.playbook p.play-cast .play-dash{padding:0 .3em}
         .ltxt.playbook p.play-sceneHead{text-align:center;text-transform:uppercase;font-family:inherit;
@@ -20462,6 +20548,10 @@ quizMode ? (
         .ltxt.playbook .dual-en.en-stage{font-style:italic;text-align:center}
         .ltxt.playbook .dual-en.en-speech>.pjump{position:absolute;float:none;margin:0;top:.1em;left:0}
         @media(min-width:901px){.ltxt.playbook .dual-en{padding:0 46px}}
+        /* A verse line to a line; what will not fit turns over indented. */
+        .ltxt.playbook .vline{display:block;padding-left:1.2em;text-indent:-1.2em;
+          margin-left:min(calc(var(--step, 0) * .42em), 46%)}
+        .ltxt.playbook .vstage{display:block;text-align:center;padding:.15em 1em}
         .ltxt p.pbyline,.dual-ru.pbyline{text-align:center;text-indent:0;font-style:italic;font-size:.95em;
           line-height:1.4;color:var(--ink-2);padding:0 .5em}
         .ltxt p.psub,.dual-ru.psub{text-align:center;text-indent:0;font-family:var(--display);
@@ -28245,7 +28335,7 @@ quizMode ? (
                           );
                         })()}
                         {curChapter.heading && (
-                          <div className={"lch-heading" + (playOn ? " playbook" : "")} style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+                          <div className={"lch-heading" + (playOn ? " playbook" : verseShape.book ? " versebook" : "")} style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
                             <span>{curChapter.heading}</span>
                             {curChapter.youtubeUrl && !curChapter.youtubeId && (
                               <a href={curChapter.youtubeUrl} target="_blank" rel="noopener noreferrer"
@@ -28256,47 +28346,6 @@ quizMode ? (
                             )}
                           </div>
                         )}
-                        {/* The English pane, introduced properly: the
-                            translation's own chapter label, the title the
-                            translation was published under, and the
-                            translator's name — on every chapter page, so the
-                            English text is never anonymous. */}
-                        {(function() {
-                          if (!bookMeta || !bookMeta.parallelEn) return null;
-                          var lbl = (proseEn && proseEn._title) || enChapterLabel(curChapter && curChapter.heading);
-                          var credit = "";
-                          if (bookMeta.enTitle) {
-                            credit = bookMeta.enTitle;
-                            if (bookMeta.translator) credit += ", translated by " + bookMeta.translator;
-                          } else if (bookMeta.translator) {
-                            credit = "translated by " + bookMeta.translator;
-                          }
-                          if (!lbl && !credit) return null;
-                          return (
-                            <div className={"lch-en" + (playOn ? " playbook" : "")}>
-                              {lbl}{lbl && credit ? " — " : ""}{credit ? <i>{credit}</i> : null}
-                            </div>
-                          );
-                        })()}
-                        {/* A chapter-level note, for something true of this
-                            chapter and not of the book. Three English folders
-                            also carried the BOOK's translator note here, from
-                            before the catalogue had a field for it, and every
-                            reader of Anna Karenina, Karamazov and Petushki saw
-                            the same paragraph twice. A note that merely repeats
-                            the book's own note is not a chapter note. */}
-                        {(function() {
-                          var n = proseEn && proseEn._note;
-                          if (!n || pidx !== 0) return null;
-                          var book = (bookMeta && bookMeta.translationNote) || "";
-                          var trim = function(t) { return String(t).replace(/\s+/g, " ").trim().slice(0, 60); };
-                          if (book && trim(n) === trim(book)) return null;
-                          return (
-                            <div className="bible-en" style={{margin:"0 0 18px",padding:"10px 14px",border:"1px solid rgba(42,31,20,.35)",borderRadius:10,background:"rgba(42,31,20,.06)",fontSize:"0.92em"}}>
-                              {n}
-                            </div>
-                          );
-                        })()}
                         {/* Jump index for a merged short story. Scrolls rather than
                             setting a hash: the address bar carries /book/<slug> for
                             deep links, and a hash would fight it. */}
@@ -28330,7 +28379,8 @@ quizMode ? (
                             })}
                           </nav>
                         )}
-                        <div className={"ltxt" + (playOn ? " playbook" : "")} ref={ltxtRef}>
+                        <div className={"ltxt" + (playOn ? " playbook" : "") + (verseShape.book ? " versebook" : "")}
+                             style={verseShape.half ? { "--vhalf": verseShape.half } : undefined} ref={ltxtRef}>
                           {renderLit(curChapter.text)}
                           <AnnotLayer rootRef={ltxtRef} items={annItems} tool={annTool} inkColor={inkColor}
                             onInk={addInk} onErase={eraseInk} onMarker={openMarker}
