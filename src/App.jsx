@@ -2755,14 +2755,62 @@ function shortSenses(text) {
   });
   return out.length ? out : [s];
 }
+// A bracketed label — «(grammar)», «(of a fabric)» — is set apart so the define
+// window can print it in italics, the way a paper dictionary does.
+function senseText(s) {
+  return String(s || "").split(/(\([^()]*\))/).map(function(part, i){
+    return i % 2 ? <span key={i} className="sl">{part}</span> : part;
+  });
+}
+
+// What the define window prints beside and under the headword. The server
+// sends the grammar as one " · " line that repeats the headword (stressed) and
+// spells the part of speech out; a dictionary puts the stress on the headword
+// itself and abbreviates the rest: «лицо́ n. neut.».
+var POS_ABBR = { noun: "n.", verb: "v.", adjective: "adj.", adverb: "adv.", pronoun: "pron.", preposition: "prep.",
+  conjunction: "conj.", interjection: "interj.", particle: "part.", numeral: "num.", participle: "ptcp." };
+function dictHead(data, clicked) {
+  var d = data || {};
+  var bare = function(x){ return String(x || "").replace(/[\u0300\u0301]/g, "").trim().toLowerCase(); };
+  var lemma = String(d.lemma || d.word || clicked || "").trim();
+  var out = { head: lemma || String(clicked || ""), pos: "", posFull: "", form: "", rest: [] };
+  var gender = "", aspect = String(d.aspect || "").toLowerCase(), hasPair = false;
+  String(d.grammar || "").split(" \u00b7 ").forEach(function(b){
+    b = b.trim();
+    if (!b || /no English in Викисловарь/.test(b)) return;
+    var m;
+    if (bare(b) === bare(lemma)) { out.head = b; return; }
+    if ((m = b.match(/^(masculine|feminine|neuter) noun$/i))) { gender = m[1].toLowerCase(); return; }
+    if ((m = b.match(/^((?:im)?perfective) verb$/i))) { aspect = aspect || m[1].toLowerCase(); return; }
+    if (/^(pf|impf)\. /.test(b)) hasPair = true;
+    if (!out.form && !/^also /i.test(b) && !/[\[\]]/.test(b) &&
+        /\b(nominative|genitive|dative|accusative|instrumental|prepositional|locative|singular|plural|participle|imperative|past|present|future|inflected|short form|comparative|superlative)\b/i.test(b)) { out.form = b; return; }
+    out.rest.push(b);
+  });
+  var pos = String(d.partOfSpeech || "").trim().toLowerCase();
+  if (!pos && gender) pos = "noun";
+  if (!pos && aspect) pos = "verb";
+  var asp = /^imperf/.test(aspect) ? "impf." : /^perf/.test(aspect) ? "pf." : aspect;
+  var gen = { masculine: "masc.", feminine: "fem.", neuter: "neut." }[gender] || "";
+  out.pos = [POS_ABBR[pos] || pos, gen, asp].filter(Boolean).join(" ");
+  out.posFull = [pos, gender, aspect].filter(Boolean).join(", ");
+  if (d.aspectPair && !hasPair) out.rest.unshift((asp === "impf." ? "pf. " : asp === "pf." ? "impf. " : "pair: ") + d.aspectPair);
+  return out;
+}
+
 function Meaning({ text, ru, bare }) {
   var [full, setFull] = useState(false);
   useEffect(function(){ setFull(false); }, [text]);
   var senses = shortSenses(text);
   var cut = senses.join("; ") !== String(text || "").trim();
   var cls = "ptr" + (ru ? " ptr-ru" : "");
-  var body = !cut || full ? text
-    : senses.length > 1 ? senses.map(function(s, i){ return <div key={i}>{(i + 1) + ". " + s}</div>; }) : senses[0];
+  // Senses the dictionary already gave cleanly are numbered too.
+  if (!cut && senses.length === 1 && text && !/[(\[]/.test(text)) {
+    var parts = String(text).split(/\s*;\s*/).filter(Boolean);
+    if (parts.length > 1) senses = parts;
+  }
+  var body = full || (!cut && senses.length < 2) ? senseText(text)
+    : senses.length > 1 ? senses.map(function(s, i){ return <div key={i}><span className="sn">{(i + 1) + "."}</span> {senseText(s)}{" "}</div>; }) : senseText(senses[0]);
   return (
     <div className={bare ? undefined : cls} lang={ru ? "ru" : undefined}>
       {body}
@@ -5724,35 +5772,51 @@ export default function App() {
   // Words the reader has saved are coloured in the text, so a page shows at a
   // glance what is already known.
   //
-  // Matching is exact against a set built per reader: the headword itself, the
-  // dictionary lemma the definition returned, every surface form the reader has
-  // actually clicked, and the generated paradigm (see ruForms above). Nothing
-  // is matched by prefix, so «стол» never lights up «столица» and «ночь» never
-  // lights up «ночной».
+  // Two steps, because spelling alone cannot say which word a form belongs to.
+  // ruForms() guesses a paradigm from the headword's ending, and its guesses
+  // land on other words: a saved «деть» yields «дело», «жить» yields «жат».
+  // Those used to be coloured as saved. So the guesses (and the forms the
+  // reader has tapped) are now only CANDIDATES. The ones on the open chapter
+  // are put to the pymorphy table (/api/define?lemmas=1), and a word is
+  // coloured only when its real headword has a card. The headword itself needs
+  // no asking; an unanswered candidate stays plain.
   var savedForms = useMemo(function() {
-    var set = Object.create(null);
-    var add = function(x) {
+    var forms = Object.create(null), heads = Object.create(null);
+    var norm = function(x) {
       var w = String(x || "").toLowerCase().replace(/\u0301/g, "").replace(/ё/g, "е").trim();
-      if (w && w.length > 2 && !/[^\u0430-\u044f-]/.test(w)) set[w] = 1;
+      return w.length > 2 && !/[^\u0430-\u044f-]/.test(w) ? w : "";
     };
+    var add = function(x) { var w = norm(x); if (w) forms[w] = 1; };
     (vocab || []).forEach(function(v) {
-      if (!v) return;
-      // The headword may be an aspect pair — «читать / прочитать» — so split it.
-      String(v.ru || "").split(/\s*\/\s*/).forEach(function(head) {
-        head = head.trim();
-        if (!head || /\s/.test(head)) return;    // multi-word phrases are skipped
-        add(head);
-        ruForms(head).forEach(add);
+      // Cards of the English mode are another list; they colour nothing here.
+      if (!v || v.site === "en") return;
+      // The headword may be an aspect pair — «читать / прочитать» — so split
+      // it. A phrase is skipped by norm(): «иметь дело» does not save «дело».
+      String(v.ru || "").split(/\s*\/\s*/).concat([v.lemma]).forEach(function(head) {
+        var h = norm(head);
+        if (!h) return;
+        heads[h] = 1; add(h);
+        ruForms(h).forEach(add);
       });
-      if (v.lemma) { add(v.lemma); ruForms(v.lemma).forEach(add); }
       if (Array.isArray(v.forms)) v.forms.forEach(add);
     });
-    return set;
+    return { forms: forms, heads: heads };
   }, [vocab]);
 
+  // form (as printed, ё kept) → its headwords, from the server's table.
+  var [lemmaMap, setLemmaMap] = useState(function() {
+    try { return JSON.parse(localStorage.getItem("gv_lemmas_v1") || "{}") || {}; } catch (e) { return {}; }
+  });
+  var lemmaAsked = useRef(Object.create(null));
+
   var isSaved = function(word) {
-    var w = String(word || "").toLowerCase().replace(/\u0301/g, "").replace(/ё/g, "е");
-    return w.length > 2 && savedForms[w] === 1;
+    var y = String(word || "").toLowerCase().replace(/\u0301/g, "");
+    var w = y.replace(/ё/g, "е");
+    if (w.length < 3) return false;
+    if (savedForms.heads[w] === 1) return true;
+    if (savedForms.forms[w] !== 1) return false;
+    var ls = lemmaMap[y];
+    return Array.isArray(ls) && ls.some(function(l){ return savedForms.heads[String(l).replace(/ё/g, "е")] === 1; });
   };
 
   var [tips, setTips]         = useState([]);
@@ -6463,6 +6527,17 @@ export default function App() {
         if (newTop !== top) {
           el.style.maxHeight = Math.max(160, vh - newTop - pad) + "px";
           setPopXY(function(prev){ return {top: newTop, left: prev.left}; });
+        }
+      } else if (top > pad) {
+        // The entry scrolls inside the window while the buttons stay put, so a
+        // long one no longer pushes the window past the edge: ask the entry
+        // itself how much is hidden, and take that much more room above.
+        var bodyEl = el.querySelector(".dp-body");
+        var hidden = bodyEl ? bodyEl.scrollHeight - bodyEl.clientHeight : 0;
+        if (hidden > 1) {
+          var upTop = Math.max(pad, top - hidden);
+          el.style.maxHeight = Math.max(160, vh - upTop - pad) + "px";
+          setPopXY(function(prev){ return {top: upTop, left: prev.left}; });
         }
       }
     };
@@ -8583,7 +8658,13 @@ export default function App() {
       try { el.classList.remove("rw-reading"); } catch(e) {}
     });
     highlightedElementsRef.current = [];
+    // The class is put on by hand, so React keeps it when it reuses a word's
+    // element for the next page. Sweep the page, not just the remembered list.
+    try {
+      document.querySelectorAll(".rw-reading").forEach(function(el){ el.classList.remove("rw-reading"); });
+    } catch(e) {}
   };
+  var jumpMarkTimer = useRef(null);
 
   // Start audiobook playback. Reuses a single Audio element so user-activation
   // sticks across pause/resume cycles, just like the TTS path.
@@ -9167,6 +9248,37 @@ export default function App() {
     }
     return ch;
   })();
+  // Which headword each candidate on this chapter belongs to — see savedForms.
+  // Asked once per form, remembered on the device.
+  useEffect(function() {
+    var text = started && isLit && targetLang !== "en" && curChapter && curChapter.text;
+    if (!text) return;
+    var ask = [], seen = Object.create(null);
+    (String(text).toLowerCase().replace(/\u0301/g, "").match(/[а-яё]+/g) || []).forEach(function(y) {
+      if (seen[y]) return;
+      seen[y] = 1;
+      var w = y.replace(/ё/g, "е");
+      if (savedForms.forms[w] === 1 && savedForms.heads[w] !== 1 && !lemmaMap[y] && !lemmaAsked.current[y]) ask.push(y);
+    });
+    if (!ask.length) return;
+    ask = ask.slice(0, 3000);
+    ask.forEach(function(y){ lemmaAsked.current[y] = 1; });
+    fetch("/api/define?lemmas=1", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ words: ask }),
+    }).then(function(r){ if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function(d) {
+        if (!d || !d.lemmas) return;
+        setLemmaMap(function(prev) {
+          var next = Object.assign({}, prev, d.lemmas);
+          var keys = Object.keys(next);
+          for (var i = 0; i < keys.length - 12000; i++) delete next[keys[i]];
+          try { localStorage.setItem("gv_lemmas_v1", JSON.stringify(next)); } catch (e) {}
+          return next;
+        });
+      })
+      .catch(function(){ ask.forEach(function(y){ delete lemmaAsked.current[y]; }); });
+  }, [started, isLit, targetLang, curChapter && curChapter.text, savedForms]);
 
   // Does this chapter carry paragraph jump points? Several things behave
   // differently when it does, because with them the reader can put the
@@ -9571,9 +9683,18 @@ export default function App() {
                   var hits = [];
                   for (var ni = 0; ni < nodes.length; ni++) {
                     var pp = parseInt(nodes[ni].dataset.rwStart, 10);
-                    if (!isNaN(pp) && pp >= lo && pp < hi) { nodes[ni].classList.add("rw-reading"); hits.push(nodes[ni]); }
+                    if (!isNaN(pp) && pp >= lo && pp < hi) hits.push(nodes[ni]);
                   }
-                  highlightedElementsRef.current = hits;
+                  // Marked only when the reader asked to be taken to this
+                  // sentence, and only for a few seconds. Reopening a book is
+                  // not that: the last-read line used to be painted too, and
+                  // stayed red until something happened to clear it.
+                  if (!resuming) {
+                    hits.forEach(function(n){ n.classList.add("rw-reading"); });
+                    highlightedElementsRef.current = hits;
+                    clearTimeout(jumpMarkTimer.current);
+                    jumpMarkTimer.current = setTimeout(clearSentenceHighlight, 5000);
+                  }
                   if (hits.length && hits[0].scrollIntoView) {
                     if (!resuming) {
                       hits[0].scrollIntoView({ behavior: "smooth", block: "center" });
@@ -9589,8 +9710,7 @@ export default function App() {
                       // and if it is already in view nothing moves at all.
                       var rr = hits[0].getBoundingClientRect();
                       var inView = rr.top >= 0 && rr.bottom <= (window.innerHeight || 0);
-                      if (inView) clearSentenceHighlight();
-                      else hits[0].scrollIntoView({ behavior: "smooth", block: "end" });
+                      if (!inView) hits[0].scrollIntoView({ behavior: "smooth", block: "end" });
                     }
                   }
                 }
@@ -12790,9 +12910,9 @@ export default function App() {
     var clean = String(word || "").replace(/[\u2019]/g, "'").replace(/'s$/i, "").replace(/[^A-Za-z'-]/g, "").replace(/^'+|'+$/g, "");
     if (!clean || clean.length < 2) return;
     var r = e.currentTarget && e.currentTarget.getBoundingClientRect ? e.currentTarget.getBoundingClientRect() : null;
-    var w = Math.min(280, window.innerWidth - 32);
+    var w = Math.min(342, window.innerWidth - 32);
     var left = r ? Math.max(16, Math.min(window.innerWidth - w - 16, r.left + r.width / 2 - w / 2)) : 16;
-    var top = r ? (r.bottom + 260 < window.innerHeight ? r.bottom + 8 : Math.max(16, r.top - 268)) : 100;
+    var top = r ? (r.bottom + 330 < window.innerHeight ? r.bottom + 8 : Math.max(16, r.top - 338)) : 100;
     setPopup(null);
     var key = clean.toLowerCase();
     var hit = enDefCache.current[key];
@@ -12868,7 +12988,7 @@ export default function App() {
     }
 
     var rect = e.currentTarget.getBoundingClientRect();
-    var pw = Math.min(280, window.innerWidth-32);
+    var pw = Math.min(342, window.innerWidth-32);
     var left = rect.left;
     if (left+pw > window.innerWidth-16) left = window.innerWidth-pw-16;
     if (left < 16) left = 16;
@@ -12876,9 +12996,9 @@ export default function App() {
     // past the viewport bottom, try above. If neither side has enough room,
     // position at the top of the viewport — the CSS `max-height: calc(100vh-32px)`
     // and `overflow-y: auto` on `.pop` guarantee the content scrolls internally
-    // instead of getting clipped. Estimate is conservative (340px) because
+    // instead of getting clipped. Estimate is conservative (400px) because
     // popups can be tall: verbs with aspect+conjugations, long examples + tips.
-    var POPUP_EST = 340;
+    var POPUP_EST = 400;
     var spaceBelow = window.innerHeight - rect.bottom;
     var spaceAbove = rect.top;
     var top;
@@ -18296,7 +18416,7 @@ quizMode ? (
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;0,7..72,700;1,7..72,400;1,7..72,500&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;0,7..72,700;1,7..72,400;1,7..72,500&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=PT+Serif:ital,wght@0,400;0,700;1,400;1,700&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap');
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         html,body{height:100%;background:#f5f0e8;color:#000;font-family:'Literata',serif;overflow:hidden}
         /* Lock the app to the viewport: full width, viewport height. Inner panels
@@ -21721,6 +21841,77 @@ quizMode ? (
         .perr{color:var(--rubric);font-family:var(--serif)}
         .pload{font-style:italic;color:var(--ink-3)}
         .yobtn{background:none;border:1px solid var(--rule);font-family:var(--serif);text-transform:none;letter-spacing:0;font-size:15px}
+
+        /* ── The define window ──────────────────────────────────────────────
+           A pressed bubble: thick rim, solid lower lip, the page showing faintly
+           through. The one rounded thing on the site, on purpose — hence the
+           !important against the blanket square rule near the top. PT Serif
+           throughout; headword and sense numbers bold, labels italic. */
+        .pop.defpop{--dp:'PT Serif','Literata',Georgia,serif;display:flex;flex-direction:column;overflow:hidden;padding:0;
+          border:2px solid var(--ink);border-radius:30px!important;background:rgba(251,248,242,.9);
+          -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);box-shadow:0 6px 0 var(--ink);
+          font-family:var(--dp);color:var(--ink)}
+        .dp-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+          touch-action:pan-y;padding:18px 22px 12px;display:flex;flex-direction:column;gap:10px}
+        .dp-body>*{flex:none;margin:0!important}
+        .dp-foot{flex:none;padding:4px 18px 14px;display:flex;flex-direction:column;gap:11px}
+        .dp-head{display:flex;flex-direction:column;gap:2px}
+        .dp-hw{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+        .defpop .pw{font-family:var(--dp);font-size:29px;line-height:1.25;font-weight:700;letter-spacing:0;margin:0;padding:0;overflow-wrap:anywhere}
+        .defpop .pwrow{padding:0}
+        .dp-pos,.defpop .enpop-pos{font-family:var(--dp);font-weight:700;font-style:italic;font-size:16px;color:var(--rubric)}
+        .dp-gram,.defpop .enpop-ipa{font-size:14px;line-height:1.5;color:rgba(27,22,19,.76);margin:0;overflow-wrap:anywhere}
+        .defpop .ptr,.defpop .pdru,.defpop .enpop-senses{font-family:var(--dp);font-size:16px;line-height:1.55;color:var(--ink);margin:0}
+        .defpop .enpop-senses{padding-left:22px}
+        .defpop .enpop-senses li::marker,.defpop .pru-list li::marker,.defpop .sn{font-weight:700}
+        .defpop .sl{font-style:italic;color:rgba(27,22,19,.76)}
+        .defpop .ptr>div{display:inline}
+        .defpop .pdru{border:0;padding:0;font-size:15px}
+        .defpop .pload,.defpop .perr,.defpop .pmt,.defpop .preads-q{font-family:var(--dp);font-size:14px;color:rgba(27,22,19,.76)}
+        .defpop .perr{color:var(--rubric)}
+        .defpop .pnoen,.defpop .pnodef{font-family:var(--dp);font-style:italic;font-size:14px;letter-spacing:0;text-transform:none;color:var(--rubric)}
+        .defpop .vfreq{font-family:var(--dp);font-size:13px;color:rgba(27,22,19,.76);margin:0}
+        .defpop .preads{padding:0;border:0}
+        .defpop .pread,.defpop .yobtn,.defpop .gvin,.defpop .psave{font-family:var(--dp);border:1.5px solid var(--ink);border-radius:16px!important}
+        .defpop .pread{background:var(--paper-3);padding:7px 13px}
+        .defpop .pread.on{background:var(--ink);color:var(--paper-3)}
+        .defpop .pread.on .pread-pos,.defpop .pread.on .pread-note{color:var(--paper-3)}
+        .defpop .pread-pos{font-family:var(--dp);font-style:italic;font-size:12.5px;letter-spacing:0;text-transform:none;color:var(--rubric)}
+        .defpop .pread-lem{font-family:var(--dp);font-weight:700;font-size:16px}
+        .defpop .pread-note{color:rgba(27,22,19,.76)}
+        .defpop .pru-box{margin:0;padding:10px 0 0;border:0;border-top:1px solid var(--rule);background:none}
+        .defpop .pru-h,.defpop .pru-list,.defpop .pru-syn,.defpop .pru-ex{font-family:var(--dp)}
+        .defpop .pru-list{font-size:15px}
+        .defpop .pexlist{gap:10px;padding-top:10px;border-top:1px solid var(--rule)}
+        .defpop .pctx{border:0;padding:0}
+        .defpop .pctx-s{font-family:var(--dp);font-size:15px}
+        .defpop .pctx-en{color:rgba(27,22,19,.76)}
+        .defpop .pctx-lbl,.defpop .pfam-h{font-family:var(--dp);font-style:italic;font-size:13px;letter-spacing:0;text-transform:none;color:rgba(27,22,19,.76);margin:0 0 2px}
+        .defpop .pfam{padding-top:10px;border-top:1px solid var(--rule)}
+        .defpop .pfam-list{gap:0}
+        .defpop .pfam-w{display:block;border:0;padding:4px 0;font-family:var(--dp);font-size:14px;line-height:1.45}
+        .defpop .pfam-ru{font-size:15px;font-weight:700;margin-right:6px}
+        .defpop .pfam-pos{font-size:13px;color:var(--rubric);margin-right:6px}
+        .defpop .pfam-en{font-size:14px;color:var(--ink)}
+        .defpop .pfam-src,.defpop .pctx-credit,.dp-src{font-family:var(--dp);font-size:12px;letter-spacing:0;color:rgba(27,22,19,.7)}
+        .dp-src{text-align:center;margin-top:1px}
+        .dp-src a,.defpop .pfam-src a,.defpop .pctx-credit a{color:inherit}
+        .defpop .ptr button{font-family:var(--dp);font-style:italic}
+        .db-row{display:grid;gap:8px}
+        .db-row.n1{grid-template-columns:minmax(0,1fr)}
+        .db-row.n2{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:11px}
+        .db-row.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+        .defpop .db{height:44px;padding:0 4px;border:1.5px solid var(--ink);border-radius:23px!important;background:var(--paper-3);
+          color:var(--ink);box-shadow:0 3px 0 var(--ink);font-family:var(--dp);font-size:14px;font-weight:400;letter-spacing:0;
+          text-transform:none;white-space:nowrap;cursor:pointer;transition:none}
+        .defpop .db.strong{font-weight:700;font-size:15px}
+        .defpop .db:hover{background:var(--paper-2)}
+        .defpop .db.save{background:var(--rubric);color:#fff}
+        .defpop .db.save:hover{background:#82241a}
+        .defpop .db.on,.defpop .db:active{transform:translateY(3px);box-shadow:none}
+        .defpop .db.on{background:var(--paper-2)}
+        .defpop .db:disabled{opacity:.5;cursor:default}
+        .defpop .db:focus-visible{outline:2px solid var(--rubric);outline-offset:2px}
 
         /* ── Vocabulary, grammar, music, admin ──────────────────────────── */
         .panel{padding:30px 32px;max-width:900px;width:100%;margin:0 auto}
@@ -31034,21 +31225,15 @@ quizMode ? (
 
         {enPop && (
           <div className="pover" onClick={function(){ setEnPop(null); }}>
-            <div className="pop enpop" lang="ru" style={{top:enPop.top,left:enPop.left,width:enPop.width}} onClick={function(e){ e.stopPropagation(); }}>
-              <button className="pcl" onClick={function(){ setEnPop(null); }}>×</button>
+            <div className="pop defpop enpop" lang="ru" style={{top:enPop.top,left:enPop.left,width:enPop.width,maxHeight:"calc(100dvh - " + Math.round(enPop.top + 18) + "px)"}} onClick={function(e){ e.stopPropagation(); }}>
+              <div className="dp-body">
               <div className="pwrow">
                 <div className="pw" lang="en">{(enPop.data && enPop.data.lemma) || enPop.word}</div>
-                <button type="button" className={"psay enpop-say" + (enSay === "playing" ? " on" : "") + (enSay === "none" ? " off" : "")}
-                  title={enSay === "none" ? "No recording of this word" : "Hear it said"}
-                  aria-label="Hear the English word"
-                  onClick={function(e){ e.stopPropagation(); sayEnglish(enPop.data && enPop.data.lemma, enPop.word); }}>
-                  {enSay === "loading" ? "…" : enSay === "none" ? "🔇" : "🔊"}
-                </button>
               </div>
               {enSay === "none" && <div className="enpop-nosay" lang="en">No recording of this word on Wikimedia Commons.</div>}
               {enPop.data && enPop.data.ipa && <div className="enpop-ipa" lang="en">[{enPop.data.ipa}]</div>}
               {enPop.data && enPop.data.lemma && enPop.data.lemma.toLowerCase() !== enPop.word.toLowerCase() && (
-                <div style={{fontSize:11,color:"rgba(0,0,0,.4)",marginBottom:6,marginTop:-2}} lang="en">you clicked: {enPop.word}</div>
+                <div className="dp-gram" lang="en">{enPop.word}</div>
               )}
               {enPop.loading && <div className="pload">Looking up…</div>}
               {enPop.data && (enPop.data.entries || []).map(function(en, i) {
@@ -31063,45 +31248,50 @@ quizMode ? (
               })}
               {enPop.noEntry && <div className="pload">Нет в Викисловаре.</div>}
               {enPop.error && <div className="pload">Lookup failed: {enPop.error}</div>}
-              {enPop.data && enPop.data.sourceUrl && (
-                <a className="enpop-src" href={enPop.data.sourceUrl} target="_blank" rel="noopener noreferrer">Викисловарь</a>
-              )}
+              </div>
+              <div className="dp-foot">
+                <div className="db-row n2">
+                  <button type="button" className={"db" + (enSay === "playing" ? " on" : "")} disabled={enSay === "none"}
+                    title={enSay === "none" ? "No recording of this word" : "Hear it said"}
+                    aria-label="Hear the English word"
+                    onClick={function(e){ e.stopPropagation(); sayEnglish(enPop.data && enPop.data.lemma, enPop.word); }}>
+                    {enSay === "loading" ? "…" : "Listen"}
+                  </button>
+                  <button type="button" className="db strong" onClick={function(){ setEnPop(null); }}>Close</button>
+                </div>
+                {enPop.data && enPop.data.sourceUrl && (
+                  <div className="dp-src"><a href={enPop.data.sourceUrl} target="_blank" rel="noopener noreferrer">Викисловарь</a></div>
+                )}
+              </div>
             </div>
           </div>
         )}
         {popup && (
           <div className="pover" onClick={function(){ setPopup(null); }}>
-            <div className="pop" ref={popRef} style={{top:popXY.top,left:popXY.left,width:Math.min(280,window.innerWidth-32)}} onClick={function(e){ e.stopPropagation(); }}>
-              <button className="pcl" onClick={function(){ setPopup(null); }}>×</button>
+            <div className="pop defpop" ref={popRef} style={{top:popXY.top,left:popXY.left,width:Math.min(342,window.innerWidth-32)}} onClick={function(e){ e.stopPropagation(); }}>
+              <div className="dp-body">
 
               {/* Header shows the canonical form once data has loaded.
                    Pre-load (or on error) we show what the user clicked. */}
               {(function() {
-                var entry = formatVocabEntry(popup.data, popup.word);
-                var headline = entry.ru || popup.word;
+                var h = dictHead(popup.data, popup.word);
                 var clicked = (popup.word || "").trim();
                 var lemma = popup.data && popup.data.lemma;
-                var showClickedHint = !!(lemma && clicked && lemma !== clicked && !(/\s\/\s/.test(headline)));
+                var tapped = !!(lemma && clicked && lemma.toLowerCase() !== clicked.toLowerCase());
                 return (
-                  <>
-                    <div className="pwrow">
-                      <div className="pw">{headline}</div>
-                      <button className={"psay" + (sayState === "playing" ? " on" : "")}
-                              title="Pronounce"
-                              aria-label={"Pronounce " + headline}
-                              onClick={function(){ sayWord(popup.data, popup.word); }}>Listen</button>
+                  <div className="dp-head">
+                    <div className="dp-hw">
+                      <span className="pw" lang="ru">{h.head}</span>
+                      {h.pos && <span className="dp-pos" title={h.posFull}>{h.pos}</span>}
                     </div>
-                    {sayState === "none" && (
-                      <div style={{fontSize:11,color:"rgba(0,0,0,.4)",marginBottom:6,marginTop:-2}}>
-                        No audio available for this word.
+                    {h.rest.length > 0 && <div className="dp-gram">{h.rest.join(" \u00b7 ")}</div>}
+                    {(tapped || h.form) && (
+                      <div className="dp-gram">
+                        {tapped && <span lang="ru">{clicked}</span>}{tapped && h.form ? ", " : ""}{h.form && <i>{h.form}</i>}
                       </div>
                     )}
-                    {showClickedHint && (
-                      <div style={{fontSize:11,color:"rgba(0,0,0,.4)",marginBottom:6,marginTop:-2}}>
-                        you clicked: {clicked}
-                      </div>
-                    )}
-                  </>
+                    {sayState === "none" && <div className="dp-gram"><i>No audio available for this word.</i></div>}
+                  </div>
                 );
               })()}
 
@@ -31228,7 +31418,6 @@ quizMode ? (
                       Only a Russian definition exists for this word. The English line is a machine translation — treat it as a hint.
                     </div>
                   )}
-                  <div className="ppos">{popup.data.partOfSpeech}{popup.data.aspect ? " · " + popup.data.aspect : ""}</div>
                   {isVerbPos(popup.data.partOfSpeech, popup.data.aspect) && (wantVerb(popup.data.lemma || popup.word), <VerbStat word={popup.data.lemma || popup.word} />)}
                   {(function(){
                     // Russian only: Викисловарь has the word but the English
@@ -31238,8 +31427,6 @@ quizMode ? (
                     var d = popup.data;
                     var ruOnly = !d.mtAssisted && (d.noEnglish ||
                       (d.definitionSource === "ruwiktionary" && /no English in Викисловарь/.test(d.grammar || "")));
-                    var gram = String(d.grammar || "").split(" \u00b7 ")
-                      .filter(function(g){ return g && !/no English in Викисловарь/.test(g); }).join(" \u00b7 ");
                     if (ruOnly) {
                       var senses = (Array.isArray(d.ruSenses) && d.ruSenses.length) ? d.ruSenses.slice(0, 5) : [d.translation];
                       return (
@@ -31248,7 +31435,6 @@ quizMode ? (
                           {senses.length > 1
                             ? <ol className="pru-list ptr-ru" lang="ru">{senses.map(function(sn, i){ return <li key={i}><Meaning text={sn} ru={true} bare={true} /></li>; })}</ol>
                             : <Meaning text={senses[0]} ru={true} />}
-                          {gram && <div className="pgr">{gram}</div>}
                         </>
                       );
                     }
@@ -31256,26 +31442,15 @@ quizMode ? (
                       <>
                         {d.definitionRu && <div className="pdru">{d.definitionRu}</div>}
                         <Meaning text={d.translation} />
-                        {gram && <div className="pgr">{gram}</div>}
                       </>
                     );
                   })()}
                   {(function(){
                     var lem = String(popup.data.lemma || popup.word || "").replace(/\u0301/g, "").trim();
                     var rv = popup.ruView && popup.ruView.lemma === lem ? popup.ruView : null;
-                    var open = !!(rv && rv.open);
+                    if (!(rv && rv.open)) return null;
                     return (
                       <div className="pru">
-                        <button type="button" className={"pru-btn" + (open ? " on" : "")} onClick={openRuDef}
-                                title="The meaning in Russian, from the Russian Викисловарь">
-                          {open ? "Hide the Russian definition" : "По-русски — Russian definition"}
-                        </button>
-                        {((/verb|глагол/i.test(popup.data.partOfSpeech || "") && !/adverb|наречие/i.test(popup.data.partOfSpeech || "")) || popup.data.aspect) && (
-                          <button type="button" className="pru-btn" style={{marginLeft:6}}
-                                  onClick={function(){ openConj(lem); }}
-                                  title="Every form of the verb, from Wiktionary">Conjugation</button>
-                        )}
-                        {open && (
                           <div className="pru-box" lang="ru">
                             {rv.loading && <div className="pload">Ищу в Викисловаре…</div>}
                             {rv.error && <div className="perr">{rv.error}</div>}
@@ -31299,7 +31474,6 @@ quizMode ? (
                               </>
                             )}
                           </div>
-                        )}
                       </div>
                     );
                   })()}
@@ -31326,24 +31500,10 @@ quizMode ? (
                             );
                           })}
                         </div>
-                        <div className="pfam-src">From Wiktionary's etymologies and word lists \u00b7 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></div>
+                        <div className="pfam-src">From Wiktionary's etymologies and word lists · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></div>
                       </div>
                     );
                   })()}
-                  {/* Where the reader actually met the word beats any
-                      dictionary's example, so it goes first and is cited. The
-                      dictionary's own example follows; the frequency deck is
-                      the fallback for a word met with no sentence around it
-                      (a saved word, a search result). */}
-                  {popup.sentence && (
-                    <div className="pctx">
-                      <div className="pctx-lbl">In this text</div>
-                      <p className="pctx-s" lang="ru">{markWord(popup.sentence, popup.word).map(function(part, i){
-                        return i === 1 ? <b key={i}>{part}</b> : <span key={i}>{part}</span>;
-                      })}</p>
-                      {popup.where && <div className="pctx-src">{popup.where}</div>}
-                    </div>
-                  )}
                   {/* Everything else is opt-in, and says why: a dictionary's
                       example and the frequency deck's both show the word's
                       commonest sense, which need not be the sense on the page
@@ -31353,16 +31513,7 @@ quizMode ? (
                     var tat = tatExamples(popup.word, popup.data.lemma);
                     var hasOther = !!(popup.data.example || bx || tat.length);
                     if (!hasOther) return null;
-                    if (!popup.showEx) {
-                      return (
-                        <button className="pexbtn" onClick={function(){
-                          setPopup(function(pp){ return pp ? Object.assign({}, pp, { showEx: true }) : null; });
-                        }}>
-                          See other examples
-                          <span className="pexbtn-sub">may show other senses of the word</span>
-                        </button>
-                      );
-                    }
+                    if (!popup.showEx) return null;
                     return (
                       <div className="pexlist">
                         {popup.data.example && (
@@ -31399,24 +31550,42 @@ quizMode ? (
                       </div>
                     );
                   })()}
-                  {popup.data.definitionSource === "yandex" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}><a href="https://yandex.com/dev/dictionary/" target="_blank" rel="noreferrer" style={{color:"inherit"}}>Powered by Yandex.Dictionary</a></div>}
-                  {popup.data.definitionSource === "wiktionary" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}><a href={popup.data.sourceUrl || "https://en.wiktionary.org/"} target="_blank" rel="noreferrer" style={{color:"inherit"}}>Wiktionary</a>{" \u00b7 "}<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" style={{color:"inherit"}}>CC BY-SA 4.0</a></div>}
-                  {popup.data.definitionSource === "ruwiktionary" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}><a href={popup.data.sourceUrl || "https://ru.wiktionary.org/"} target="_blank" rel="noreferrer" style={{color:"inherit"}}>Викисловарь</a>{" \u00b7 "}<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" style={{color:"inherit"}}>CC BY-SA 4.0</a></div>}
-                  {popup.data.definitionSource === "wikipedia" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}><a href={popup.data.sourceUrl} target="_blank" rel="noreferrer" style={{color:"inherit"}}>Википедия</a>{" \u00b7 "}<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" style={{color:"inherit"}}>CC BY-SA 4.0</a></div>}
-                  {popup.data.definitionSource === "mt" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}>{popup.data.mtProvider || "Machine translation"}</div>}
-                  {popup.data.definitionSource === "bible" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}><a href={popup.data.sourceUrl || "https://ru.wikisource.org/wiki/%D0%91%D0%AD%D0%90%D0%9D"} target="_blank" rel="noreferrer" style={{color:"inherit"}}>{popup.data.sourceNote || "\u0411\u0438\u0431\u043b\u0435\u0439\u0441\u043a\u0430\u044f \u044d\u043d\u0446\u0438\u043a\u043b\u043e\u043f\u0435\u0434\u0438\u044f \u0430\u0440\u0445\u0438\u043c\u0430\u043d\u0434\u0440\u0438\u0442\u0430 \u041d\u0438\u043a\u0438\u0444\u043e\u0440\u0430 (1891)"}</a>{" \u00b7 "}public domain, on Wikisource</div>}
-                  {popup.data.definitionSource === "glossary" && <div style={{fontSize:"0.72em",opacity:0.55,marginTop:6}}>{popup.data.sourceUrl
-                    ? <a href={popup.data.sourceUrl} target="_blank" rel="noreferrer" style={{color:"inherit"}}>{popup.data.sourceNote || (SITE_NAME_LATIN + " glossary")}</a>
-                    : (popup.data.sourceNote || (SITE_NAME_LATIN + " glossary"))}{isAdmin && <span style={{opacity:0.7}}>{" \u00b7 curated"}</span>}</div>}
                 </>
               )}
 
+              </div>
+              <div className="dp-foot">
+              {!popup.loading && !popup.yo && (function(){
+                var d = popup.data;
+                var lem = String((d && d.lemma) || popup.word || "").replace(/\u0301/g, "").trim();
+                var posd = (d && d.partOfSpeech) || "";
+                var verb = !!d && ((/verb|глагол/i.test(posd) && !/adverb|наречие/i.test(posd)) || !!d.aspect);
+                var ruOpen = !!(popup.ruView && popup.ruView.lemma === lem && popup.ruView.open);
+                var hasEx = !!d && !!(d.example || bankExample(popup.word, d.lemma) || tatExamples(popup.word, d.lemma).length);
+                var btns = [
+                  <button key="say" type="button" className={"db" + (sayState === "playing" ? " on" : "")}
+                          aria-label={"Pronounce " + lem} onClick={function(){ sayWord(d, popup.word); }}>Listen</button>
+                ];
+                if (d && !popup.noEntry && !popup.error) {
+                  btns.push(<button key="ru" type="button" lang="ru" className={"db" + (ruOpen ? " on" : "")} aria-expanded={ruOpen}
+                          title="The meaning in Russian, from the Russian Викисловарь" onClick={openRuDef}>По-русски</button>);
+                  if (hasEx) btns.push(<button key="ex" type="button" className={"db" + (popup.showEx ? " on" : "")} aria-expanded={!!popup.showEx}
+                          title="Other sentences with this word — they may show other senses of it"
+                          onClick={function(){ setPopup(function(pp){ return pp ? Object.assign({}, pp, { showEx: !pp.showEx }) : null; }); }}>Examples</button>);
+                  if (verb) btns.push(<button key="cj" type="button" className="db" title="Every form of the verb, from Wiktionary"
+                          onClick={function(){ openConj(lem); }}>Conjugation</button>);
+                }
+                // Two and four sit in pairs, three in a row: always even.
+                return <div className={"db-row n" + (btns.length === 4 ? 2 : btns.length)}>{btns}</div>;
+              })()}
               {/* Save uses the formatted entry: nominative for nouns, infinitive (with aspect pair) for verbs.
                    Also persists pos/grammar/example into the vocab list. */}
               {(function() {
                 var entry = formatVocabEntry(popup.data, popup.word);
                 return (
-                  <button className="psave" onClick={function(){
+                  <div className="db-row n2">
+                  <button type="button" className="db strong" onClick={function(){ setPopup(null); }}>Close</button>
+                  <button type="button" className="db strong save" title={"Save « " + (entry.ru || popup.word) + " » to your vocabulary"} onClick={function(){
                     if (entry.ru) {
                       if (popup.srcOffset != null) entry.srcOffset = popup.srcOffset;
                       // The sentence travels with the word: the vocabulary list
@@ -31435,10 +31604,25 @@ quizMode ? (
                     }
                     setPopup(null);
                   }}>{findVocabMatch(vocab, entry) || findVocabMatch(learned, entry)
-                      ? (popup.sentence ? "+ Add this sentence to your card for « " + (entry.ru || popup.word) + " »" : "Already in your vocabulary")
-                      : "+ Save « " + (entry.ru || popup.word) + " » to vocabulary"}</button>
+                      ? (popup.sentence ? "Add sentence" : "Already saved")
+                      : "Save word"}</button>
+                  </div>
                 );
               })()}
+              {!popup.loading && !popup.error && !popup.yo && !popup.noEntry && popup.data && (
+                <>
+                  {popup.data.definitionSource === "yandex" && <div className="dp-src"><a href="https://yandex.com/dev/dictionary/" target="_blank" rel="noreferrer">Powered by Yandex.Dictionary</a></div>}
+                  {popup.data.definitionSource === "wiktionary" && <div className="dp-src"><a href={popup.data.sourceUrl || "https://en.wiktionary.org/"} target="_blank" rel="noreferrer">Wiktionary</a>{" \u00b7 "}<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></div>}
+                  {popup.data.definitionSource === "ruwiktionary" && <div className="dp-src"><a href={popup.data.sourceUrl || "https://ru.wiktionary.org/"} target="_blank" rel="noreferrer">Викисловарь</a>{" \u00b7 "}<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></div>}
+                  {popup.data.definitionSource === "wikipedia" && <div className="dp-src"><a href={popup.data.sourceUrl} target="_blank" rel="noreferrer">Википедия</a>{" \u00b7 "}<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></div>}
+                  {popup.data.definitionSource === "mt" && <div className="dp-src">{popup.data.mtProvider || "Machine translation"}</div>}
+                  {popup.data.definitionSource === "bible" && <div className="dp-src"><a href={popup.data.sourceUrl || "https://ru.wikisource.org/wiki/%D0%91%D0%AD%D0%90%D0%9D"} target="_blank" rel="noreferrer">{popup.data.sourceNote || "\u0411\u0438\u0431\u043b\u0435\u0439\u0441\u043a\u0430\u044f \u044d\u043d\u0446\u0438\u043a\u043b\u043e\u043f\u0435\u0434\u0438\u044f \u0430\u0440\u0445\u0438\u043c\u0430\u043d\u0434\u0440\u0438\u0442\u0430 \u041d\u0438\u043a\u0438\u0444\u043e\u0440\u0430 (1891)"}</a>{" \u00b7 "}public domain, on Wikisource</div>}
+                  {popup.data.definitionSource === "glossary" && <div className="dp-src">{popup.data.sourceUrl
+                    ? <a href={popup.data.sourceUrl} target="_blank" rel="noreferrer">{popup.data.sourceNote || (SITE_NAME_LATIN + " glossary")}</a>
+                    : (popup.data.sourceNote || (SITE_NAME_LATIN + " glossary"))}{isAdmin && <span style={{opacity:0.7}}>{" \u00b7 curated"}</span>}</div>}
+                </>
+              )}
+              </div>
             </div>
           </div>
         )}

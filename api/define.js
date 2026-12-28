@@ -783,6 +783,7 @@ export default async function handler(req, res) {
   // writes a hand-authored entry for a word every tier missed. Folded into this
   // function rather than a new one — the Vercel free plan counts functions.
   if (req.method === "POST" && req.query && req.query.relemma) return handleRelemma(req, res);
+  if (req.method === "POST" && req.query && req.query.lemmas) return handleLemmas(req, res);
   if (req.method === "POST") return handleCurate(req, res);
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
 
@@ -1639,6 +1640,24 @@ async function handleRelemma(req, res) {
     if (!ok && agree && vote) fixes[String(it.k != null ? it.k : idx)] = { lemma: vote.lemma, pos: RL_POS[vote.pos] || vote.pos || "" };
   }
   return res.status(200).json({ fixes });
+}
+
+// POST { words: [] } → { lemmas: { form: [headword, …] } }. The reader colours
+// saved words with it, so that «дело» is never taken for a form of «деть». The
+// table leaves out a form that is only ever its own headword, so silence means
+// "itself". Sorted, so each shard is read once.
+function handleLemmas(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  const body = (req.body && typeof req.body === "object") ? req.body : {};
+  const words = (Array.isArray(body.words) ? body.words : []).slice(0, 3000)
+    .filter(function (w) { return typeof w === "string" && w.length < 60 && /^[а-яё-]+$/.test(w); }).sort();
+  const lemmas = {};
+  for (const w of words) {
+    const pm = pymorphyLemmas(w);
+    const ls = pm ? pm.readings.map(function (r) { return r.lemma; }) : [w];
+    lemmas[w] = ls.filter(function (l, i, a) { return a.indexOf(l) === i; });
+  }
+  return res.status(200).json({ lemmas });
 }
 
 async function handleCurate(req, res) {
