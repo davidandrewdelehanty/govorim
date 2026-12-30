@@ -74,6 +74,13 @@ function Trumpet(props) {
   );
 }
 
+// Badge descriptions are written as goals ("Finish «…»"); once won, say it as done.
+function wonText(d) {
+  return String(d || "").replace(/^(Finish|Read|Answer|Pass)\b/, function (v) {
+    return "You have " + { Finish: "finished", Read: "read", Answer: "answered", Pass: "passed" }[v];
+  });
+}
+
 export function Fanfare(props) {
   var list = props.list, b = list[0];
   useEffect(function () {
@@ -91,7 +98,7 @@ export function Fanfare(props) {
         <div className="fnf-k">Новая награда{list.length > 1 ? " · +" + (list.length - 1) : ""}</div>
         <div className="fnf-n" lang="ru">{b.title}</div>
       </div>
-      <div className="fnf-d">{b.desc}<br />Tap to continue</div>
+      <div className="fnf-d">{wonText(b.desc)}<br />Tap to continue</div>
     </div>
   );
 }
