@@ -1,7 +1,9 @@
 # Jump points for every book whose chapters have a video with captions.
 #
 #   python3 tools/jump_points.py            report only
-#   python3 tools/jump_points.py --write    write public/books/audio-sync/
+#   python3 tools/jump_points.py --write    write public/books/audio-sync/ (private/ for a private book)
+#   python3 tools/jump_points.py --slug X   one book only
+#   python3 tools/jump_points.py --match 0.8   share of the words around an opening that must agree
 #
 # Each chapter's whole text is aligned to the whole stretch of transcript (see
 # stanza_sync.py). A paragraph gets a jump point only when the words around its
@@ -20,6 +22,7 @@ from para_sync import spoken
 from vtt_tokens import norm
 
 TOKENS = {}
+MATCH = float(sys.argv[sys.argv.index("--match") + 1]) if "--match" in sys.argv else 0.5
 
 def heard_for(vid):
     if vid not in TOKENS:
@@ -34,7 +37,7 @@ def supported(s, j, got, total):
     """Do most of the words around page word s land around transcript word j?"""
     window = range(max(0, s - 4), min(total, s + 12))
     near = sum(1 for i in window if i in got and abs((got[i] - j) - (i - s)) <= 6)
-    return near * 2 >= len(window)
+    return near >= MATCH * len(window)
 
 def longest_run(points):
     """Keep the longest set of (paragraph, seconds) that never goes backwards."""
@@ -85,7 +88,9 @@ def book(job):
              "before": 0, "after": 0, "disagree": []}
     fn = entry["filename"]
     path = "public/books/" + fn
+    tree = "public"
     if not os.path.exists(path):
+        tree = "private"
         path = "private/books/" + fn
     base = os.path.basename(fn).rsplit(".", 1)[0]
     splits = []
@@ -101,7 +106,7 @@ def book(job):
     order = sorted(vids, key=int)
     for n, key in enumerate(order):
         c, v = int(key), vids[key]
-        out_path = "public/books/audio-sync/%s/%02d.json" % (base, c)
+        out_path = "%s/books/audio-sync/%s/%02d.json" % (tree, base, c)
         old = json.load(io.open(out_path, encoding="utf-8")) if os.path.exists(out_path) else {}
         stats["before"] += len(old)
         stats["after"] += len(old)
@@ -153,6 +158,8 @@ def main():
     jobs = [(e, write) for e in books
             if e.get("videos") and e.get("lang") != "en"
             and not e["filename"].endswith("Евгений Онегин.fb2")]
+    if "--slug" in sys.argv:
+        jobs = [j for j in jobs if j[0].get("slug") == sys.argv[sys.argv.index("--slug") + 1]]
     total = {}
     with Pool() as pool:
         for i, s in enumerate(pool.imap_unordered(book, jobs, chunksize=4)):
