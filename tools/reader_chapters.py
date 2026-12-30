@@ -68,8 +68,8 @@ def paragraphs_of(sec, own_only):
                 if not own_only:
                     walk(c, in_verse)
                 continue
-            if tag == "title":
-                continue
+            if tag == "title" or (tag == "epigraph" and c.get("data-above")):
+                continue   # data-above: shown over the chapter, not in its text
             if tag in ("p", "v", "subtitle"):
                 t = text_of(c)
                 if not t:

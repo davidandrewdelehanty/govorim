@@ -59,7 +59,7 @@ function excerpt(fb2Path) {
   if (!body) return [];
   let text = body[1]
     .replace(/<title>[\s\S]*?<\/title>/g, "")
-    .replace(/<epigraph>[\s\S]*?<\/epigraph>/g, "");
+    .replace(/<epigraph(?:\s[^>]*)?>[\s\S]*?<\/epigraph>/g, "");
   const out = [];
   const clean = (raw) => raw.replace(/<[^>]+>/g, "")
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")

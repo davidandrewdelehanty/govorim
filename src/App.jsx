@@ -4469,6 +4469,7 @@ async function parseFb2(buffer, options) {
     // follows, so no paragraph is renumbered.
     out.epiIdx = [];
     out.epiBy = {};
+    out.epiTop = [];
     // Paragraphs the FB2 wrapped entirely in <emphasis>. Several of the plays
     // mark their stage directions that way, and it is a far better signal than
     // any guess made from the words. Recorded beside the text, never in it.
@@ -4570,6 +4571,17 @@ async function parseFb2(buffer, options) {
           if (by) out.epiBy[out.length - 1] = by;
           continue;
         }
+        // <epigraph data-above>: shown over the chapter, beside the text and
+        // not in it, for a book whose jump points and English were numbered
+        // without it (Онегин, tools/onegin_epigraphs.py).
+        if (tag === "epigraph" && c.getAttribute("data-above")) {
+          Array.prototype.forEach.call(c.querySelectorAll("p, v, text-author"), function(n) {
+            var et = n.textContent.replace(/\s+/g, " ").trim();
+            if (et) out.epiTop.push({ t: et, k: n.tagName.toLowerCase() === "text-author" ? "a" : "q",
+              note: n.getAttribute("data-note") || "", own: !!n.getAttribute("data-own") });
+          });
+          continue;
+        }
         if (tag === "epigraph") {
           out.epiOn = (out.epiOn || 0) + 1;
           walk(c, true);
@@ -4595,6 +4607,7 @@ async function parseFb2(buffer, options) {
                tightIdx: (paras && paras.tightIdx) || [],
                epiIdx: (paras && paras.epiIdx) || [],
                epiBy: (paras && paras.epiBy) || {},
+               epiTop: (paras && paras.epiTop && paras.epiTop.length) ? paras.epiTop : undefined,
                emphIdx: (paras && paras.emphIdx) || [],
                verseIdx: (paras && paras.verseIdx) || [],
                titleIdx: (paras && paras.titleIdx) || [],
@@ -4793,7 +4806,7 @@ async function parseFb2(buffer, options) {
       });
     });
     if (top.length && /^посвящ/i.test(top[0].t)) top.forEach(function(x) { x.k = "d"; });
-    if (top.length && chapters[0].text.indexOf(top[0].t) === -1) chapters[0].epiTop = top;
+    if (top.length && chapters[0].text.indexOf(top[0].t) === -1) chapters[0].epiTop = top.concat(chapters[0].epiTop || []);
   }
 
   // Anna Karenina's biblical epigraph (Romans 12:19) is read aloud at the
@@ -16716,11 +16729,18 @@ export default function App() {
             return wi % 2 ? <span key={wi} className="rw" onClick={function(ev){ defWord(w, ev); }}
               title="Click for a definition">{accented(w)}</span> : <span key={wi}>{w}</span>;
           })}
+          {e.note && <button type="button" className="fnmark" data-annot-keep="" aria-label="Footnote" title="Footnote"
+            onClick={function(ev){ ev.stopPropagation(); setFnOpen({ line: e.line, own: e.own, notes: [{ by: "ed", text: e.note }] }); }} />}
         </p>
       );
     };
     var epiTop = (pidx === 0 && curChapter && curChapter.epiTop || []).map(function(x, i, all) {
-      return epiExtra("etop" + i, x.t, { k: x.k, first: i === 0, last: i === all.length - 1, long: x.t.length > 64 });
+      // The quotation a source line stands under, for the head of its note.
+      var from = i;
+      while (from > 0 && all[from - 1].k === "q") from--;
+      return epiExtra("etop" + i, x.t, { k: x.k, first: i === 0, last: i === all.length - 1,
+        end: x.k === "a" && i < all.length - 1, long: x.t.length > 64, note: x.note, own: x.own,
+        line: all.slice(from, i).map(function(y){ return y.t; }).join(" ") });
     });
     var litRendered = litEntries.map(function(entry, pi, paraArr) {
       var secHead = sectionAt[entry.chIdx];
@@ -18873,16 +18893,16 @@ quizMode ? (
         .qline{color:#000;font-size:15px;margin-top:10px;display:block;line-height:1.6;padding:8px 12px;background:rgba(42,31,20,.07);border-radius:8px;border-left:2px solid rgba(42,31,20,.4)}
         .vw{color:#2a1f14} .corr{color:#2f4a6b}
         .vw.rw{color:#2a1f14;border-bottom:1px dotted rgba(42,31,20,.5)}
-        .vw.rw:hover{color:#000;border-bottom-color:#2a1f14;background:rgba(42,31,20,.18);border-radius:2px}
+        @media(hover:hover){.vw.rw:hover{color:#000;border-bottom-color:#2a1f14;background:rgba(42,31,20,.18);border-radius:2px}}
         .rw{cursor:pointer;border-bottom:1px dotted rgba(42,31,20,.18);transition:color .15s,background .12s}
         /* A word already in the reader's vocabulary. Red carries the meaning
            here, so it stays red on hover and under the audio highlight too —
            losing the colour at exactly the moment the word is being read
            would defeat the point. */
         .rw.vsaved{color:#b3261e;border-bottom-color:rgba(179,38,30,.35)}
-        .rw.vsaved:hover{color:#8c1d18;border-bottom-color:#b3261e;background:rgba(179,38,30,.10)}
+        @media(hover:hover){.rw.vsaved:hover{color:#8c1d18;border-bottom-color:#b3261e;background:rgba(179,38,30,.10)}}
         .rw.vsaved.rwhl{color:#8c1d18}
-        .rw:hover{color:#2a1f14;border-bottom-color:#2a1f14}
+        @media(hover:hover){.rw:hover{color:#2a1f14;border-bottom-color:#2a1f14}}
         .rwhl{background:rgba(42,31,20,.18);color:#000;border-bottom-color:#2a1f14;border-radius:3px;padding:1px 2px}
         /* Two-choice bubble on a clicked word: define it, or play from it. */
         /* Above the floating audio bar (z-index 100) so a word near the
@@ -18982,7 +19002,7 @@ quizMode ? (
         .app:has(.faudio):has(.dual-toggle) .chap-dock{bottom:122px}
         .dual-en{color:rgba(42,31,20,.72)}
         .enw{cursor:pointer;border-radius:3px}
-        .enw:hover{background:rgba(42,31,20,.08)}
+        @media(hover:hover){.enw:hover{background:rgba(42,31,20,.08)}}
         .enpop-ipa{font-size:13px;color:rgba(42,31,20,.55);margin:-2px 0 8px}
         .enpop-entry{margin-top:6px}
         .enpop-pos{font-size:11px;font-style:italic;color:rgba(42,31,20,.55);margin-bottom:2px}
@@ -20765,7 +20785,9 @@ quizMode ? (
         .dual-toggle{background:var(--paper-3);border:1px solid var(--ink);color:var(--ink);box-shadow:none;font-family:var(--sans);letter-spacing:.14em;padding:8px 10px}
         .dual-toggle.on{background:var(--ink);color:var(--paper)}
         .rw{border-bottom:0}
-        .rw:hover{color:var(--rubric);border-bottom:0;background:none}
+        /* Only where there is a pointer to move away: a phone keeps :hover on
+           the last thing tapped, and a word looked up stayed red as if saved. */
+        @media(hover:hover){.rw:hover{color:var(--rubric);border-bottom:0;background:none}}
         .rwhl{background:var(--paper-2);border-bottom:0;color:var(--ink)}
         .rw-reading{color:var(--rubric);border-bottom:1px solid var(--rubric)}
         .rw.vsaved{color:var(--rubric);border-bottom:1px dotted rgba(155,45,31,.5)}
@@ -21309,7 +21331,7 @@ quizMode ? (
            read for its forms at a glance; the English around them stays quiet. */
         .crs-p b,.crs-lead b,.crs-ul b,.crs-rule-h b,.crs-rule-p b,.crs-rule-pts b,.crs-note b{font-weight:600;color:var(--rubric);letter-spacing:.005em}
         .crs-p b .rw,.crs-rule-pts b .rw,.crs-rule-h b .rw{border-bottom-color:transparent}
-        .crs-p b .rw:hover,.crs-rule-pts b .rw:hover,.crs-rule-h b .rw:hover{border-bottom-color:var(--rubric)}
+        @media(hover:hover){.crs-p b .rw:hover,.crs-rule-pts b .rw:hover,.crs-rule-h b .rw:hover{border-bottom-color:var(--rubric)}}
         .crs-p i,.crs-rule-pts i,.crs-rule-h i{font-style:italic;color:var(--ink)}
         .crs-lesson>.crs-p+.crs-p{margin-top:16px}
         .crs-lesson>.crs-rule{margin-top:18px}
@@ -21351,9 +21373,9 @@ quizMode ? (
         /* Tappable words: the book's faint dotted line, quieter still here
            where almost every word is Russian, and the rubric on hover. */
         .crs-body .rw{border-bottom:1px dotted var(--ink-4);cursor:pointer}
-        .crs-body .rw:hover{color:var(--rubric);border-bottom-color:var(--rubric)}
+        @media(hover:hover){.crs-body .rw:hover{color:var(--rubric);border-bottom-color:var(--rubric)}}
         .crs-t .rw,.crs-exl .rw,.crs-fill .rw,.crs-say .rw{border-bottom-color:transparent}
-        .crs-t .rw:hover,.crs-exl .rw:hover,.crs-fill .rw:hover,.crs-say .rw:hover{border-bottom-color:var(--rubric)}
+        @media(hover:hover){.crs-t .rw:hover,.crs-exl .rw:hover,.crs-fill .rw:hover,.crs-say .rw:hover{border-bottom-color:var(--rubric)}}
         @media(hover:none){.crs-t .rw,.crs-exl .rw,.crs-fill .rw,.crs-say .rw{border-bottom-color:var(--ink-4)}}
         /* The exercises. */
         .crs-exw{gap:0;margin-top:34px;padding-top:0;border-top:0}
@@ -21427,7 +21449,7 @@ quizMode ? (
         .crs-story-p:first-of-type,.crs-story-h+.crs-story-p{text-indent:0}
         .crs-story-h{font-family:var(--display);font-size:20px;font-weight:400;text-align:center;margin:1.4em 0 .8em;color:var(--ink)}
         .crs-story .rw{border-bottom-color:transparent}
-        .crs-story .rw:hover{border-bottom-color:var(--rubric)}
+        @media(hover:hover){.crs-story .rw:hover{border-bottom-color:var(--rubric)}}
         .crs-link{color:var(--rubric);text-decoration:none;border-bottom:1px solid var(--rubric-soft)}
         .crs-link:hover{border-bottom-color:var(--rubric)}
         /* A recorded dialogue: the speakers down the margin, the line and its
@@ -28512,10 +28534,10 @@ quizMode ? (
                                   </div>
                                 );
                               })}
-                              <div className="fn-src">
+                              {!fnOpen.own && <div className="fn-src">
                                 <a href="https://ru.wikisource.org/wiki/Евгений_Онегин_(Пушкин)/ПСС_1977_(СО)" target="_blank" rel="noreferrer">
                                   Викитека, ПСС 1977</a> · CC BY-SA
-                              </div>
+                              </div>}
                             </div>
                           </div>
                         )}
