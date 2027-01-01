@@ -5647,7 +5647,7 @@ export default function App() {
   var [adminMyLoad, setAdminMyLoad]         = useState(false);
   var [admMyOpen, setAdmMyOpen]             = useState(false);
   // Which of the site tables above the reader list is open: courses, badges, reading.
-  var [admTable, setAdmTable]               = useState("courses");
+  var [admTable, setAdmTable]               = useState("");
   // The Modern Russian shelf's groups, open or closed; remembered on the device.
   var [modernOpen, setModernOpen] = useState(function(){
     try { return JSON.parse(localStorage.getItem("modernGroups") || "null") || {}; } catch (x) { return {}; }
@@ -5666,6 +5666,8 @@ export default function App() {
   var [admSort, setAdmSort] = useState("seen");
   var [admFilter, setAdmFilter] = useState("all");
   var [admShowNever, setAdmShowNever] = useState(false);
+  // Readers not seen for a month stay out of the list until asked for.
+  var [admShowIdle, setAdmShowIdle] = useState(false);
   var [adminErr, setAdminErr]     = useState("");
   // Upload-song panel state — admin-only, accessed via "📤 Upload" trigger.
   // Pasted song goes to a per-artist .txt in public/books/lyrics/ via the
@@ -12245,7 +12247,13 @@ export default function App() {
       });
       var d = await r.json();
       if (!r.ok) throw new Error(d.error || "Failed to update user");
-      setAdminUsers(d.users || []);
+      // The answer carries the bare accounts; keep the counts, badges and
+      // books each row already had.
+      setAdminUsers(function(old){
+        var had = {};
+        old.forEach(function(u){ had[u.id] = u; });
+        return (d.users || []).map(function(u){ return Object.assign({}, had[u.id], u); });
+      });
     } catch(e) {
       setAdminErr(e.message || "Failed to update user");
     } finally { setAdminLoad(false); }
@@ -21745,6 +21753,23 @@ quizMode ? (
         .admu-badges{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
         .admu-bdg{display:inline-flex;align-items:center;gap:4px;font-family:var(--sans);font-size:11.5px;color:var(--ink-2);padding:2px 6px 2px 2px;border:1px solid var(--rule-soft);border-radius:999px;background:var(--paper)}
         .admu-bdg .bt{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .admu-fold>summary{cursor:pointer;font-family:var(--sans);font-size:12px;color:var(--ink-2);padding:6px 0}
+        .admu-fold>summary b{color:var(--ink);font-weight:600}
+        .admu-fold[open]>summary{margin-bottom:4px}
+        .admu-now{border:1px solid var(--rule);border-left:3px solid var(--rubric);background:var(--paper);padding:10px 14px;margin:4px 0 14px}
+        .admu-now-h{font-family:var(--sans);font-size:13px;font-weight:600;color:var(--ink);display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline}
+        .admu-now-h b{color:var(--rubric)}
+        .admu-now-h span{font-weight:400;font-size:11px;color:var(--ink-3)}
+        .admu-now-none{font-family:var(--sans);font-size:12.5px;color:var(--ink-3);margin-top:4px}
+        .admu-now-r{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;align-items:baseline;padding:7px 0;border-top:1px solid var(--rule-soft)}
+        .admu-now-h+.admu-now-r{margin-top:8px}
+        .admu-now .bk,.admu-bk .bk{font-family:var(--serif);font-size:15.5px;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+        .admu-now .bk i,.admu-bk .bk i{color:var(--ink-3)}
+        .admu-now .by,.admu-bk .by{font-family:var(--sans);font-size:12px;color:var(--ink-2);overflow-wrap:anywhere}
+        .admu-bk{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline}
+        .admu-bk .k{font-family:var(--sans);font-size:11px;color:var(--ink-3)}
+        .admu-bk.live .k{color:var(--rubric);font-weight:600}
+        .admu-bk .also{flex:1 0 100%;font-family:var(--sans);font-size:12px;color:var(--ink-3)}
         .admu-line{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-family:var(--sans);font-size:12px;color:var(--ink-2)}
         .admu-line .k{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);margin-right:4px}
         .admu-line .dim,.admy-row .dim,.admy-sum .dim,.admy-k .dim{color:var(--ink-3)}
@@ -24123,8 +24148,27 @@ quizMode ? (
                     !st(u, "words") && !st(u, "read") && !st(u, "reviewed");
                 };
                 var neverN = adminUsers.filter(neverUsed).length;
+                // Away for over a month. Those who never used the account have
+                // their own button, so nobody is counted under both.
+                var idle = function(u){ return !u.isAdmin && !neverUsed(u) && seenOf(u) <= now - 30 * DAY; };
+                var idleN = adminUsers.filter(idle).length;
+                // Asking for the dormant or the unapproved is asking for these too.
+                var idleAsked = admFilter === "dormant" || admFilter === "pending";
+                // The book in hand: a place saved within the last half hour.
+                // Places are saved as pages turn and reach the server seconds later.
+                var NOW_MS = 30 * 60000;
+                var bookNow = function(u){
+                  var r = (u.reading || [])[0];
+                  return r && r.lastRead > now - NOW_MS ? r : null;
+                };
+                var placeIn = function(r){
+                  return r.totalChapters > 1 ? "ch " + Math.min(r.cidx + 1, r.totalChapters) + " of " + r.totalChapters : "";
+                };
+                var readingNow = adminUsers.filter(bookNow)
+                  .sort(function(a, b){ return bookNow(b).lastRead - bookNow(a).lastRead; });
                 var list = adminUsers.filter(function(u){
                   if (!admShowNever && !q && neverUsed(u)) return false;
+                  if (!admShowIdle && !q && !idleAsked && idle(u)) return false;
                   if (q && (String(u.email) + " " + String(u.username || "")).toLowerCase().indexOf(q) < 0) return false;
                   if (admFilter === "pending") return !u.isAdmin && !u.approved;
                   if (admFilter === "active7") return seenOf(u) > now - 7 * DAY;
@@ -24162,6 +24206,19 @@ quizMode ? (
                 ];
                 return (
                   <>
+                    <div className="admu-now">
+                      <div className="admu-now-h">Being read now{readingNow.length ? <b> {readingNow.length}</b> : null}<span>last 30 minutes · signed-in readers</span></div>
+                      {!readingNow.length && <div className="admu-now-none">Nobody has a book open right now.</div>}
+                      {readingNow.map(function(u){
+                        var r = bookNow(u);
+                        return (
+                          <div key={u.id} className="admu-now-r">
+                            <span className="bk" lang="ru">{r.title}{r.author ? <i> — {r.author}</i> : null}</span>
+                            <span className="by"><b>{u.username || u.email}</b>{placeIn(r) ? " · " + placeIn(r) : ""} · {ago(r.lastRead)}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
                     <div className="admu-pulse">
                       {pulse.map(function(p, i){
                         return <div key={i} className="admu-pulse-c"><span className="n">{p[0]}</span><span className="l">{p[1]}</span></div>;
@@ -24204,7 +24261,7 @@ quizMode ? (
                           <div className="admu-tabs">
                             {tab("courses", "Courses", courseTable.filter(function(c){ return c.readers; }).length)}
                             {tab("badges", "Badges", badgeRows.length)}
-                            {tab("reading", "Now reading", bookRows.length)}
+                            {tab("reading", "Books in progress", bookRows.length)}
                           </div>
                           {admTable === "badges" && (
                             <div className="admu-ct">
@@ -24308,11 +24365,17 @@ quizMode ? (
                                         : "Show " + neverN + " who never used their account"}
                         </button>
                       )}
+                      {idleN > 0 && !q && !idleAsked && (
+                        <button type="button" className="admu-never" onClick={function(){ setAdmShowIdle(!admShowIdle); }}>
+                          {admShowIdle ? "Hide the " + idleN + " inactive for over a month"
+                                       : "Show " + idleN + " inactive for over a month"}
+                        </button>
+                      )}
                     </div>
                     {list.map(function(u){
                       var seenAt = seenOf(u);
                       var fresh = seenAt > now - DAY;
-                      var stat = function(n, l){ return <span className="admu-st"><b>{n}</b> {l}</span>; };
+                      var stat = function(n, l){ return !n || n === "0" ? null : <span className="admu-st"><b>{n}</b> {l}</span>; };
                       return (
                         <div key={u.id} className={"admu-card" + (fresh ? " fresh" : "")}>
                           <div className="admu-top">
@@ -24325,6 +24388,19 @@ quizMode ? (
                               <div className="admu-email">{u.email}</div>
                             </div>
                           </div>
+                          {(u.reading || []).length > 0 && (function(){
+                            var r = u.reading[0], live = !!bookNow(u), rest = u.reading.slice(1, 5);
+                            return (
+                              <div className={"admu-bk" + (live ? " live" : "")}>
+                                <span className="k">{live ? "Reading now" : "Last read"}</span>
+                                <span className="bk" lang="ru">{r.title}{r.author ? <i> — {r.author}</i> : null}</span>
+                                <span className="by">{placeIn(r) ? placeIn(r) + " · " : ""}{ago(r.lastRead)}</span>
+                                {rest.length > 0 && (
+                                  <span className="also">Also: {rest.map(function(x, i){ return <span key={i} lang="ru">{i ? ", " : ""}{x.title}</span>; })}{u.reading.length > 5 ? " and more" : ""}</span>
+                                )}
+                              </div>
+                            );
+                          })()}
                           <div className="admu-when">
                             <div><span className="k">Last login</span> <b>{ago(u.lastLoginAt)}</b> <span className="d">{whenTime(u.lastLoginAt)}</span></div>
                             <div><span className="k">Last seen</span> <b>{ago(seenAt)}</b> <span className="d">{whenTime(seenAt)}</span></div>
@@ -24342,22 +24418,14 @@ quizMode ? (
                             {u.courses && u.courses.finished > 0 && stat(u.courses.finished, "finished")}
                           </div>
                           {u.badges && u.badges.n > 0 && (
-                            <div className="admu-badges">
-                              <span className="k">{u.badges.n}{u.badges.total ? "/" + u.badges.total : ""} badges</span>
-                              {(u.badges.all || u.badges.top).slice().sort(function(a, b){ return (b.tier || 0) - (a.tier || 0) || (b.at || 0) - (a.at || 0); }).map(function(b, i){
-                                return <span key={i} className="admu-bdg" title={b.title + (b.at ? " · " + new Date(b.at).toLocaleDateString() : "")}><span className={"bdg-medal sm t" + Math.min(b.tier || 0, 4)}>{b.mark}</span><span className="bt">{b.title}</span></span>;
-                              })}
-                            </div>
-                          )}
-                          {(u.reading || []).length > 0 && (
-                            <div className="admu-line">
-                              <span className="k">Reading</span>
-                              {u.reading.slice(0, 5).map(function(r, i){
-                                var pct = r.totalChapters > 1 ? Math.round(100 * (r.cidx + 1) / r.totalChapters) : null;
-                                return <span key={i} className="admy-chip" title={(r.author ? r.author + " · " : "") + (r.lastRead ? "last read " + new Date(r.lastRead).toLocaleDateString() : "")}><span lang="ru">{r.title}</span>{pct != null ? <b> {pct}%</b> : null}</span>;
-                              })}
-                              {u.reading.length > 5 ? <span className="dim">+{u.reading.length - 5} more</span> : null}
-                            </div>
+                            <details className="admu-fold">
+                              <summary>Badges <b>{u.badges.n}{u.badges.total ? " of " + u.badges.total : ""}</b></summary>
+                              <div className="admu-badges">
+                                {(u.badges.all || u.badges.top).slice().sort(function(a, b){ return (b.tier || 0) - (a.tier || 0) || (b.at || 0) - (a.at || 0); }).map(function(b, i){
+                                  return <span key={i} className="admu-bdg" title={b.title + (b.at ? " · " + new Date(b.at).toLocaleDateString() : "")}><span className={"bdg-medal sm t" + Math.min(b.tier || 0, 4)}>{b.mark}</span><span className="bt">{b.title}</span></span>;
+                                })}
+                              </div>
+                            </details>
                           )}
                           {(u.courseList || []).length > 0 && (
                             <div className="admu-line">
