@@ -126,3 +126,27 @@ export function joinPlayer(p, parts, first) {
     destroy: function() { p.destroy(); },
   };
 }
+
+// A reader who posts one chapter to a video has already said where every
+// chapter starts. Used when the subtitles cannot be had — but only when the
+// lengths bear it out: each video has to run at about the same pace through
+// its own chapter as the rest do. One or two chapters over (an epilogue) are
+// read at the end of the last video, and there the start is an estimate.
+//   words: how many words each chapter has. → bounds, or null.
+export function boundsByPart(parts, words) {
+  var n = parts.length, m = words.length, extra = m - n;
+  if (n < 2 || extra < 0 || extra > 2) return null;
+  var per = parts.map(function(p, k){ return k < n - 1 ? words[k] : words.slice(n - 1).reduce(function(a, b){ return a + b; }, 0); });
+  if (per.some(function(w){ return !w; })) return null;
+  var rates = parts.map(function(p, k){ return p.seconds / per[k]; });
+  var mid = rates.slice().sort(function(a, b){ return a - b; })[n >> 1];
+  if (rates.some(function(r){ return r < mid * 0.6 || r > mid * 1.65; })) return null;
+  var off = offsetsOf(parts), out = {}, t = off[n - 1];
+  for (var i = 0; i < m; i++) {
+    if (i < n - 1) { out[i] = { start: off[i], end: off[i + 1] }; continue; }
+    var e = i === m - 1 ? off[n] : t + rates[n - 1] * words[i];
+    out[i] = { start: Math.round(t), end: Math.round(e) };
+    t = e;
+  }
+  return out;
+}

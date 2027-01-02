@@ -22,7 +22,7 @@ import { authorInfo, authorSrc, authorCropStyle, AUTHOR_EN } from "./authors.js"
 import IMAGE_MAP from "./image-map.json";
 import COURSE_PICS from "./course-pictures.json";
 import { alignBook, parseCues } from "./ownsync.js";
-import { playlistId, cleanParts, partsKey, offsetsOf, partAt, joinCues, splitCues, joinPlayer } from "./playlist.js";
+import { playlistId, cleanParts, partsKey, offsetsOf, partAt, joinCues, splitCues, joinPlayer, boundsByPart } from "./playlist.js";
 import AUDIO_START from "./audio-start.json";
 import EPIGRAPHS from "./epigraphs.json";
 import VERSE_BREAKS from "./verse-breaks.json";
@@ -6884,7 +6884,7 @@ export default function App() {
       var b = r.bounds[String(i)] || {};
       d[i] = { start: b.start ? fmtClock(b.start) : "", end: b.end ? fmtClock(b.end) : "" };
     });
-    setBoundsDraft(d); setBoundsErr(""); setSyncNote(null); setSyncPasteOpen(false); setBoundsOpen(true);
+    setBoundsDraft(d); setBoundsErr(""); setSyncNote(null); setSyncPasteOpen(!!(r.parts && !ownSync)); setBoundsOpen(true);
   };
   var saveBounds = function() {
     var next = normOwnVideo(ownRec);
@@ -6938,6 +6938,7 @@ export default function App() {
   var [syncNote, setSyncNote] = useState(null);
   var [syncPaste, setSyncPaste] = useState("");
   var [syncPasteOpen, setSyncPasteOpen] = useState(false);
+  var [syncPart, setSyncPart] = useState(0);      // the video whose transcript is being pasted
   // The jump points of the book that is open: { video, bounds, sync: { "<chapter>": { "<paragraph>": sec } }, … }
   var [ownSync, setOwnSync] = useState(null);
   // While they are being worked out: { done, of }.
@@ -7008,6 +7009,16 @@ export default function App() {
         if (ownSyncRunRef.current !== runKey) return null;
         per.forEach(function(c, k){ if (!c) missing.push(k + 1); });
         if (missing.length === r.parts.length) {
+          var byPart = Object.keys(r.bounds).length ? null
+            : boundsByPart(r.parts, chapters.map(function(ch){ return ruCount(ch && ch.text); }));
+          if (byPart) {
+            var timed = Object.assign({}, r, { bounds: byPart });
+            applyRecording(timed);
+            if (inGrpBook && grp && grp.own && grpOwner) putGroupAudio(timed);
+            setSyncNote({ bad: true, text: "Each chapter now starts at its own video. YouTube would not give the site the subtitles, so paragraphs have no ▶ yet: a transcript can be added for any video, one at a time, with Add jump points." });
+            setSyncPasteOpen(true);
+            return null;
+          }
           setSyncNote({ bad: true, text: (why || "YouTube would not hand over the subtitles.") + " The recording plays all the same. For the jump points, copy each video's “Show transcript” on YouTube and paste them all, in order, under “Set where each chapter starts”." });
           setSyncPasteOpen(true);
           return null;
@@ -7075,11 +7086,16 @@ export default function App() {
     if (!r.id || r.mode === "chapter") { setOwnSync(null); return; }
     var k = bookKey(bookMeta);
     var have = readOwnSyncs()[k];
-    if (have && have.video === recKeyOf(r) && have.sync) { setOwnSync(have); return; }
-    setOwnSync(null);
+    have = have && have.video === recKeyOf(r) && have.sync ? have : null;
+    setOwnSync(have);
+    var grouped = !!(inGrpBook && grp && grp.own);
+    if (have && !grouped) return;
     var runKey = k + "::" + recKeyOf(r);
     if (ownSyncRunRef.current === runKey) return;
-    if (!(inGrpBook && grp && grp.own)) { runOwnSync(r); return; }
+    // A playlist whose chapters are timed and which has no jump points is one
+    // whose subtitles were refused: not asked for again at every opening.
+    var refused = !!(r.parts && Object.keys(r.bounds).length);
+    if (!grouped) { if (!refused) runOwnSync(r); return; }
     // In a group the starter's jump points are kept with it: everyone has the
     // same file, so they are the same for everyone.
     ownSyncRunRef.current = runKey;
@@ -7088,10 +7104,75 @@ export default function App() {
       .then(function(d) {
         if (ownSyncRunRef.current !== runKey) return;
         var g = d && d.sync;
-        if (g && g.video === recKeyOf(r) && g.sync) { setOwnSync(g); rememberOwnSync(bookMeta, g); }
-        else runOwnSync(r);
+        if (g && g.video === recKeyOf(r) && g.sync) {
+          // The starter may have added to them since this copy was kept.
+          if (!have || (g.at || 0) > (have.at || 0)) { setOwnSync(g); rememberOwnSync(bookMeta, g); }
+        }
+        else if (!have && !refused) runOwnSync(r);
       });
   }, [bookMeta && bookMeta.own && bookKey(bookMeta), chapters.length, recKeyOf(ownRec), normOwnVideo(ownRec).mode]);
+  // One video's transcript, or several in a row from that one on, for a
+  // playlist whose chapters are already timed. Only the chapters those videos
+  // read are looked at, and what is found is added to what there is.
+  var addPartSubs = async function(pasted, from) {
+    var r = normOwnVideo(ownRec), meta = bookMeta;
+    var split = splitCues(parseCues(pasted)).filter(function(c){ return c.length; });
+    if (!split.length) { setSyncNote({ bad: true, text: "No subtitles could be read out of that." }); return; }
+    if (from + split.length > r.parts.length) { setSyncNote({ bad: true, text: "That is " + split.length + " transcripts, and only " + (r.parts.length - from) + " videos from number " + (from + 1) + " on." }); return; }
+    setSyncBusy(true); setSyncNote(null); setOwnSyncProg({ done: 0, of: split.length });
+    try {
+      var off = offsetsOf(r.parts);
+      var old = ownSync && ownSync.video === recKeyOf(r) ? ownSync : { sync: {} };
+      var sync = Object.assign({}, old.sync), bounds = Object.assign({}, r.bounds), good = [], poor = [];
+      for (var q = 0; q < split.length; q++) {
+        var k = from + q, mine = [];
+        for (var i = 0; i < chapters.length; i++) {
+          var b = bounds[i];
+          if (b && b.start >= off[k] - 5 && b.start < off[k + 1] - 5) mine.push(i);
+        }
+        var res = null;
+        if (mine.length) {
+          var one = r.parts.map(function(_, z){ return z === k ? split[q] : null; });
+          res = await alignBook(mine.map(function(i){ return chapters[i]; }), joinCues(r.parts, one), off[k + 1]);
+        }
+        // A transcript of some other video finds a stray line or two at most.
+        if (!res || res.parasFound < Math.max(3, res.paras * 0.25)) { poor.push(k + 1); continue; }
+        mine.forEach(function(ci, z) {
+          if (res.sync[z]) sync[ci] = res.sync[z];
+          if (res.bounds[z] && !(bounds[ci] || {}).manual) bounds[ci] = res.bounds[z];
+        });
+        good.push(k + 1);
+        setOwnSyncProg({ done: q + 1, of: split.length });
+      }
+      if (good.length) {
+        var found = 0, paras = 0;
+        Object.keys(sync).forEach(function(c){ found += Object.keys(sync[c]).length; });
+        chapters.forEach(function(ch){ paras += String((ch && ch.text) || "").split(/\n{2,}/).filter(function(x){ return x.trim(); }).length; });
+        var rec2 = { video: recKeyOf(r), at: Date.now(), bounds: bounds, sync: sync, chapters: chapters.length,
+                     chaptersFound: Object.keys(sync).length, paras: paras, parasFound: found, ok: true, auto: true };
+        setOwnSync(rec2); rememberOwnSync(meta, rec2);
+        var next = Object.assign({}, r, { bounds: bounds });
+        applyRecording(next);
+        if (inGrpBook && grp && grp.own && grpOwner) {
+          putGroupAudio(next);
+          authFetch("/api/user-data?group=sync", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: grp.id, sync: rec2 }),
+          }).catch(function(){});
+        }
+        setBoundsDraft(function(cur) {
+          var n = Object.assign({}, cur);
+          Object.keys(bounds).forEach(function(c){ n[c] = { start: fmtClock(bounds[c].start), end: bounds[c].end ? fmtClock(bounds[c].end) : "" }; });
+          return n;
+        });
+        setSyncPaste("");
+        setSyncPart(Math.min(r.parts.length - 1, from + split.length));
+      }
+      setSyncNote({ bad: !good.length, text:
+        (good.length ? "Video " + good.join(", ") + " added: " + found + " paragraphs have a ▶ now." : "") +
+        (poor.length ? (good.length ? " " : "") + "The transcript given for video " + poor.join(", ") + " does not match what that video should read — check the number." : "") });
+    } finally { setSyncBusy(false); setOwnSyncProg(null); }
+  };
   var findBounds = async function(pasted) {
     var res = await runOwnSync(ownRec, pasted);
     if (!res) return;
@@ -8503,7 +8584,6 @@ export default function App() {
   var audiobookAudioRef = useRef(null);                      // persistent <audio> streaming the recording
   var [abCur, setAbCur] = useState(0);                       // audiobook playhead position (s), for the counter/scrubber
   var [abDur, setAbDur] = useState(0);                       // audiobook total duration (s)
-  var fmtClock = function(s){ s = Math.max(0, Math.floor(s || 0)); var mm = Math.floor(s / 60), ss = s % 60; return mm + ":" + (ss < 10 ? "0" : "") + ss; };
   // Dual-language Bible: English (WEB, public domain) shown under each Russian
   // verse. Keyed {verseNumber: englishText} for the CURRENT chapter only.
   var [bibleEn, setBibleEn] = useState(null);
@@ -22915,15 +22995,42 @@ quizMode ? (
                   the times are kept on this device alone.
                 </span>
               </div>
-              {syncPasteOpen && (
+              {syncPasteOpen && (function(){
+                var nr = normOwnVideo(ownRec);
+                var partwise = !!(nr.parts && Object.keys(nr.bounds).length);
+                return (
                 <div className="bnd-paste">
+                  {partwise && (
+                    <label className="acct-note" style={{display:"block",margin:"0 0 8px"}}>
+                      Transcript of{" "}
+                      <select value={syncPart} onChange={function(e){ setSyncPart(+e.target.value); }}
+                        style={{font:"inherit",color:"inherit",background:"transparent",border:"1px solid currentColor",padding:"4px 6px"}}>
+                        {nr.parts.map(function(p, k){ return <option key={p.id} value={k}>video {k + 1}</option>; })}
+                      </select>{" "}
+                      <a href={"https://www.youtube.com/watch?v=" + (nr.parts[syncPart] || nr.parts[0]).id} target="_blank" rel="noopener noreferrer">open it on YouTube</a>
+                      {" "}— several may be pasted in a row, in order.
+                    </label>
+                  )}
                   <textarea className="auth-in" rows={5} value={syncPaste} spellCheck={false}
                     placeholder="A .vtt or .srt file, or YouTube's own transcript: open the video, “Show transcript” under the description, select all, copy, paste here."
+                    onPaste={function(e){
+                      // An hour's transcript is thousands of lines, and letting
+                      // the box insert them itself can freeze the page.
+                      var t = e.clipboardData && e.clipboardData.getData("text");
+                      if (!t) return;
+                      e.preventDefault();
+                      // After one that was turned away, a new paste replaces it.
+                      if (syncNote && syncNote.bad) { setSyncNote(null); setSyncPaste(t); return; }
+                      var el = e.target, v = syncPaste;
+                      setSyncPaste(v.slice(0, el.selectionStart) + (v && el.selectionStart === v.length && !/\n$/.test(v) ? "\n" : "") + t + v.slice(el.selectionEnd));
+                    }}
                     onChange={function(e){ setSyncPaste(e.target.value); }} />
                   <button type="button" className="grp-act link" disabled={syncBusy || !syncPaste.trim()}
-                    onClick={function(){ findBounds(syncPaste); }}>Find them in this</button>
+                    onClick={function(){ if (partwise) addPartSubs(syncPaste, syncPart); else findBounds(syncPaste); }}>
+                    {partwise ? "Add this transcript" : "Find them in this"}</button>
                 </div>
-              )}
+                );
+              })()}
               {syncNote && <div className={"acct-msg" + (syncNote.bad ? " bad" : " ok")}>{syncNote.text}</div>}
               <div className="bnd-list">
                 {chapters.map(function(ch, i){
@@ -28539,6 +28646,14 @@ quizMode ? (
                           </>
                         )}
                         {grp.closed && <span className="grp-closed">closed — its notes stay, new marks are yours alone</span>}
+                        {inGrpBook && grp.own && grpOwner && !syncBusy && (function(){
+                          // A playlist with chapters still wanting their ▶s.
+                          var nr = normOwnVideo(ownRec);
+                          if (!nr.parts || !Object.keys(nr.bounds).length) return null;
+                          var have = (ownSync && ownSync.sync) || {};
+                          if (chapters.every(function(_, i){ return have[i] && Object.keys(have[i]).length; })) return null;
+                          return <button className="grp-src" onClick={function(){ openBounds(); setSyncPasteOpen(true); }}>Add jump points</button>;
+                        })()}
                         {inGrpBook && grp.own && (syncBusy || syncNote) && (
                           <span className="grp-info">
                             {syncBusy
