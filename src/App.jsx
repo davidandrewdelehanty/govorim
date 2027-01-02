@@ -22,6 +22,7 @@ import { authorInfo, authorSrc, authorCropStyle, AUTHOR_EN } from "./authors.js"
 import IMAGE_MAP from "./image-map.json";
 import COURSE_PICS from "./course-pictures.json";
 import { alignBook, parseCues } from "./ownsync.js";
+import { playlistId, cleanParts, partsKey, offsetsOf, partAt, joinCues, splitCues, joinPlayer } from "./playlist.js";
 import AUDIO_START from "./audio-start.json";
 import EPIGRAPHS from "./epigraphs.json";
 import VERSE_BREAKS from "./verse-breaks.json";
@@ -1447,6 +1448,9 @@ function ChapterVideo(props) {
   // ready, cleared when it is torn down, so a stale button can never seek a
   // player that no longer exists.
   var id = props.id, start = props.start || 0, end = props.end || 0;
+  // A reading in several videos plays as one: see src/playlist.js.
+  var parts = props.parts && props.parts.length > 1 ? props.parts : null;
+  var rec = parts ? partsKey(parts) : id;
   var host = useRef(null), player = useRef(null), held = useRef(false);
   // The window this chapter occupies, read by the polling loop, which cannot
   // see React state. Updated below whenever the chapter changes.
@@ -1493,11 +1497,12 @@ function ChapterVideo(props) {
     node.innerHTML = "";
     var mount = document.createElement("div");
     node.appendChild(mount);
+    var first = parts ? partAt(parts, start || playedAt(rec)) : null;
     var plain = function() {
       if (dead) return;
       node.innerHTML = "";
       var f = document.createElement("iframe");
-      f.src = ytEmbed(id, start, end);
+      f.src = first ? ytEmbed(first.id, Math.round(first.at), 0) : ytEmbed(id, start, end);
       f.title = props.title || "Video";
       f.referrerPolicy = "strict-origin-when-cross-origin";
       f.allow = "accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
@@ -1508,8 +1513,8 @@ function ChapterVideo(props) {
       if (dead) return;
       if (!ok) { plain(); return; }
       try {
-        player.current = new window.YT.Player(mount, {
-          videoId: id,
+        var made = new window.YT.Player(mount, {
+          videoId: first ? first.id : id,
           playerVars: (function(){
             var v = { rel: 0, modestbranding: 1, playsinline: 1 };
             // Name the site to YouTube in so many words. Without it a reader
@@ -1519,20 +1524,20 @@ function ChapterVideo(props) {
               v.origin = window.location.origin;
               v.widget_referrer = window.location.href;
             } catch (x) {}
-            if (start) v.start = start;
+            if (first ? first.at : start) v.start = Math.round(first ? first.at : start);
             return v;   // the end is enforced in the poll, so it can move
           })(),
           events: {
             onReady: function(e) {
               if (dead) return;
-              var d = 0;
-              try { d = e.target.getDuration() || 0; } catch (x) {}
+              var d = 0, pl = parts ? player.current : e.target;
+              try { d = pl.getDuration() || 0; } catch (x) {}
               setTotal(d);
               // No chapter start means one recording running across the whole
               // book: pick it up where it was left rather than at zero.
-              var from = start || playedAt(id);
+              var from = start || playedAt(rec);
               if (!start && from > 5 && (!end || from < end)) {
-                try { e.target.seekTo(from, true); } catch (x) {}
+                try { pl.seekTo(from, true); } catch (x) {}
               }
               setPos(from || start);
               readyRef.current = true;
@@ -1556,6 +1561,8 @@ function ChapterVideo(props) {
             },
             onStateChange: function(e) {
               if (dead) return;
+              // One video of several has run out: on into the next.
+              if (parts && e.data === 0 && !stoppedAtEnd.current && player.current && player.current.advance()) return;
               setPlay(e.data === 1);
             },
             onError: function(e) {
@@ -1567,7 +1574,7 @@ function ChapterVideo(props) {
                 fetch("/api/user-data?anon=embederr", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ v: id, code: (e && e.data) || 0,
+                  body: JSON.stringify({ v: (parts && player.current && player.current.partId()) || id, code: (e && e.data) || 0,
                     where: (props.book ? props.book + " — " : "") + (props.title || "") +
                       " · " + (navigator.userAgent || "").slice(0, 140) }),
                 }).catch(function(){});
@@ -1588,6 +1595,7 @@ function ChapterVideo(props) {
             }
           }
         });
+        player.current = parts ? joinPlayer(made, parts, first.k) : made;
       } catch (e) { plain(); }
     });
     // Six seconds without an onReady: stop waiting for the API and put a
@@ -1630,13 +1638,13 @@ function ChapterVideo(props) {
       if (props.ctrl) props.ctrl.current = null;
       try {
         var at = player.current && player.current.getCurrentTime && player.current.getCurrentTime();
-        if (at) rememberPlayed(id, at);
+        if (at) rememberPlayed(rec, at);
       } catch (e) {}
       try { player.current && player.current.destroy && player.current.destroy(); } catch (e) {}
       player.current = null;
       if (node) node.innerHTML = "";
     };
-  }, [id]);
+  }, [rec]);
 
   // Chapter changed while the same recording stays loaded. Three cases: the
   // reader listened to the end and turned the page, which resumes seamlessly;
@@ -1708,7 +1716,7 @@ function ChapterVideo(props) {
   var placed = useRef("");
   var storyAt = typeof props.storyAt === "number" ? props.storyAt : -1;
   useEffect(function() {
-    var key = id + ":" + start;
+    var key = rec + ":" + start;
     if (!playing || storyAt < 1 || placed.current === key) return;
     var again = null, tries = 0, touched = false, touch = function() { touched = true; };
     var go = function(near) {
@@ -1735,7 +1743,7 @@ function ChapterVideo(props) {
       clearTimeout(again);
       window.removeEventListener("wheel", touch); window.removeEventListener("touchmove", touch);
     };
-  }, [playing, storyAt, start, id]);
+  }, [playing, storyAt, start, rec]);
   // One small step a frame towards the words being read. The time comes from
   // the player and is carried forward between its reports, so the page moves
   // as evenly as the reading does.
@@ -1799,7 +1807,7 @@ function ChapterVideo(props) {
             ? <>Whoever posted this recording has switched off playing it outside YouTube, so no
                 player here can show it. </>
             : <>This recording will not start here — a blocker or the network is stopping it. </>}
-          <a href={"https://youtu.be/" + id} target="_blank" rel="noopener noreferrer">
+          <a href={"https://youtu.be/" + (parts ? partAt(parts, pos || start).id : id)} target="_blank" rel="noopener noreferrer">
             Open it on YouTube
           </a>{" "}and read along{noEmbed ? ", or put a different recording on the book" : ""}.
         </div>
@@ -3202,13 +3210,22 @@ function normOwnVideo(v) {
     var en = Math.max(0, Math.round(+x.end || 0));
     if (st || en) b[k] = x.manual ? { start: st, end: en, manual: true } : { start: st, end: en };
   });
-  return {
+  // A playlist: several videos that are one reading, on one clock. `id` stays
+  // the first of them, so "is there a recording" is asked the same way.
+  var parts = v.mode === "chapter" ? [] : cleanParts(v.parts);
+  var extra = parts.length ? { parts: parts } : {};
+  return Object.assign({
     mode: v.mode === "chapter" ? "chapter" : "book",
-    id: v.id || "",
+    id: parts.length ? parts[0].id : (v.id || ""),
     url: typeof v.url === "string" ? v.url : "",
     byChapter: (v.byChapter && typeof v.byChapter === "object") ? v.byChapter : {},
     bounds: b,
-  };
+  }, extra);
+}
+// What a whole-book recording is known by: the video, or the set of them.
+function recKeyOf(rec) {
+  var r = normOwnVideo(rec);
+  return r.parts ? partsKey(r.parts) : r.id;
 }
 
 // An audio file anywhere on the web, as opposed to a YouTube page. Checked by
@@ -3244,6 +3261,7 @@ function ownVideoMap(chapters, rec) {
     var url = r.mode === "chapter" ? "" : r.url;
     if (!id && !url) continue;
     var e = id ? { youtube: id } : { audio: url };
+    if (id && r.parts) e.parts = r.parts;
     var b = r.bounds[String(i)];
     // Bounds belong to one recording covering the whole book. Per-chapter
     // links each start at their own beginning and need none.
@@ -3321,7 +3339,7 @@ function stripVideos(chapters) {
     if (!ch || !ch.youtubeId) return ch;
     var c = Object.assign({}, ch);
     delete c.youtubeId; delete c.youtubeStart; delete c.youtubeEnd;
-    delete c.youtubeUrl; delete c.dubbed;
+    delete c.youtubeUrl; delete c.youtubeParts; delete c.dubbed;
     return c;
   });
 }
@@ -3386,6 +3404,15 @@ function attachVideos(chapters, entry) {
     }
     var start = (v && typeof v === "object" && v.start) ? (+v.start || 0) : ytStart(raw);
     var end   = (v && typeof v === "object" && v.end)   ? (+v.end   || 0) : 0;
+    var parts = (v && typeof v === "object") ? cleanParts(v.parts) : [];
+    if (parts.length) {
+      var pw = partAt(parts, start);
+      return Object.assign({}, ch, {
+        youtubeId: id, youtubeParts: parts, youtubeStart: start, youtubeEnd: end,
+        youtubeUrl: "https://www.youtube.com/watch?v=" + pw.id + (pw.at ? "&t=" + Math.round(pw.at) : ""),
+        dubbed: false,
+      });
+    }
     return Object.assign({}, ch, {
       youtubeId: id,
       youtubeStart: start,
@@ -6809,8 +6836,32 @@ export default function App() {
   var [boundsDraft, setBoundsDraft] = useState({});
   var [boundsErr, setBoundsErr] = useState("");
   // One box, two kinds of link: a YouTube page, or an audio file anywhere.
+  // A playlist's address into its videos and their lengths. The site asks
+  // YouTube, because a browser may not.
+  var [plBusy, setPlBusy] = useState(false);
+  var readPlaylist = async function(list) {
+    setPlBusy(true);
+    try {
+      var r = await authFetch("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" },
+                                             body: JSON.stringify({ playlist: list }) });
+      var d = await r.json().catch(function(){ return {}; });
+      var parts = cleanParts(d.parts);
+      if (!r.ok || !parts.length) throw new Error(d.error || d.why || "That playlist could not be read.");
+      return { mode: "book", id: parts[0].id, url: "", byChapter: {}, bounds: {}, parts: parts };
+    } finally { setPlBusy(false); }
+  };
   var addOwnRecording = function(raw) {
     var t = String(raw || "").trim();
+    var list = playlistId(t);
+    if (list) {
+      setOwnVideoErr("");
+      readPlaylist(list).then(function(rec) {
+        applyRecording(rec);
+        if (inGrpBook && grp && grp.own && grpOwner) putGroupAudio(rec);
+        setOwnVideoRaw("");
+      }).catch(function(e){ setOwnVidOpen(true); setOwnVideoErr(e.message || "That playlist could not be read."); });
+      return true;
+    }
     var id = youtubeId(t);
     if (id) { setOwnVideoLink(id, cidx); setOwnVideoErr(""); setOwnVideoRaw(""); return true; }
     if (audioLinkOk(t)) {
@@ -6917,13 +6968,52 @@ export default function App() {
     var meta = bookMeta;
     if (!(meta && meta.own) || r.mode === "chapter" || !chapters.length) return null;
     if (!pasted && !r.id) { setSyncNote({ bad: true, text: "Paste the recording's subtitles below — a plain audio file has none to read." }); setSyncPasteOpen(true); return null; }
-    var runKey = bookKey(meta) + "::" + (r.id || "pasted") + (pasted ? "::" + pasted.length : "");
+    var recKey = recKeyOf(r);
+    var runKey = bookKey(meta) + "::" + (recKey || "pasted") + (pasted ? "::" + pasted.length : "");
     ownSyncRunRef.current = runKey;
     setSyncBusy(true); setSyncNote(null); setBoundsErr(""); setOwnSyncProg({ done: 0, of: chapters.length });
     try {
-      var cues, seconds = 0, auto = false;
+      var cues, seconds = 0, auto = false, missing = [];
       if (pasted) {
         cues = parseCues(pasted);
+        if (r.parts) {
+          // Every video's transcript, pasted one after another in order.
+          var split = splitCues(cues);
+          if (split.length !== r.parts.length) {
+            setSyncNote({ bad: true, text: "This recording is " + r.parts.length + " videos, and " + split.length + (split.length === 1 ? " transcript was" : " transcripts were") + " pasted. Paste all of them into the one box, in order." });
+            return null;
+          }
+          cues = joinCues(r.parts, split);
+          seconds = offsetsOf(r.parts)[r.parts.length];
+        }
+      } else if (r.parts) {
+        // Three at a time; a video that will not answer is asked once more,
+        // and after that is left as a gap rather than losing the others.
+        var per = r.parts.map(function(){ return null; }), nextPart = 0, why = "", got = 0;
+        var fetchPart = async function(k) {
+          for (var tryNo = 0; tryNo < 2 && !per[k]; tryNo++) {
+            try {
+              var pr = await authFetch("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ youtube: r.parts[k].id, captions: true }) });
+              var pd = await pr.json();
+              if (pr.ok && pd.cues && pd.cues.length) { per[k] = pd.cues; auto = auto || !!pd.auto; }
+              else why = pd.why || pd.error || why;
+            } catch (pe) {}
+          }
+          got++;
+          if (ownSyncRunRef.current === runKey) setOwnSyncProg({ done: got, of: r.parts.length, videos: true });
+        };
+        var worker = async function() { while (nextPart < r.parts.length) await fetchPart(nextPart++); };
+        setOwnSyncProg({ done: 0, of: r.parts.length, videos: true });
+        await Promise.all([worker(), worker(), worker()]);
+        if (ownSyncRunRef.current !== runKey) return null;
+        per.forEach(function(c, k){ if (!c) missing.push(k + 1); });
+        if (missing.length === r.parts.length) {
+          setSyncNote({ bad: true, text: (why || "YouTube would not hand over the subtitles.") + " The recording plays all the same. For the jump points, copy each video's “Show transcript” on YouTube and paste them all, in order, under “Set where each chapter starts”." });
+          setSyncPasteOpen(true);
+          return null;
+        }
+        cues = joinCues(r.parts, per);
+        seconds = offsetsOf(r.parts)[r.parts.length];
       } else {
         var resp = await authFetch("/api/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ youtube: r.id, captions: true }) });
         var d = await resp.json();
@@ -6939,7 +7029,7 @@ export default function App() {
       if (ownSyncRunRef.current !== runKey) return null;
       var res = await alignBook(chapters, cues, seconds, function(done, of){ setOwnSyncProg({ done: done, of: of }); });
       if (ownSyncRunRef.current !== runKey) return null;
-      var rec2 = { video: r.id || "", at: Date.now(), bounds: res.bounds, sync: res.sync, chapters: res.chapters, chaptersFound: res.chaptersFound,
+      var rec2 = { video: recKey || "", at: Date.now(), bounds: res.bounds, sync: res.sync, chapters: res.chapters, chaptersFound: res.chaptersFound,
                    paras: res.paras, parasFound: res.parasFound, ok: res.ok, auto: auto };
       setOwnSync(rec2);
       rememberOwnSync(meta, rec2);
@@ -6947,17 +7037,26 @@ export default function App() {
       // them: a chapter's own time wins when they set one by hand.
       var next = normOwnVideo(ownRec);
       next.id = r.id; next.url = r.url;
+      if (r.parts) next.parts = r.parts; else delete next.parts;
       var b = Object.assign({}, res.bounds);
       if (opts.keepManual !== false) Object.keys(next.bounds).forEach(function(k){ if (next.bounds[k].manual) b[k] = next.bounds[k]; });
       next.bounds = b;
       setOwnRec(next);
       rememberOwnVideo(meta, next);
       setChapters(function(chs){ return attachVideos(stripVideos(chs), { videos: ownVideoMap(chs, next) }); });
-      if (inGrpBook && grp && grp.own && grpOwner) putGroupAudio(next);
+      if (inGrpBook && grp && grp.own && grpOwner) {
+        putGroupAudio(next);
+        // The jump points too, so nobody else has to work them out again.
+        if (res.ok) authFetch("/api/user-data?group=sync", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: grp.id, sync: rec2 }),
+        }).catch(function(){});
+      }
       var t = res.ok
         ? "Found " + res.chaptersFound + " of " + res.chapters + " chapters and " + res.parasFound + " of " + res.paras + " paragraphs" + (auto ? " in YouTube's automatic subtitles" : "") + ". The ▶ beside a paragraph plays the recording from there."
         : (res.why || "The subtitles do not match this book.");
       if (res.ok && res.why) t += " " + res.why;
+      if (missing.length) t += " No subtitles came for video " + missing.join(", ") + ", so what it reads has no jump points.";
       setSyncNote({ bad: !res.ok, text: t });
       return res;
     } catch (e) {
@@ -6976,12 +7075,23 @@ export default function App() {
     if (!r.id || r.mode === "chapter") { setOwnSync(null); return; }
     var k = bookKey(bookMeta);
     var have = readOwnSyncs()[k];
-    if (have && have.video === r.id && have.sync) { setOwnSync(have); return; }
+    if (have && have.video === recKeyOf(r) && have.sync) { setOwnSync(have); return; }
     setOwnSync(null);
-    var runKey = k + "::" + r.id;
+    var runKey = k + "::" + recKeyOf(r);
     if (ownSyncRunRef.current === runKey) return;
-    runOwnSync(r);
-  }, [bookMeta && bookMeta.own && bookKey(bookMeta), chapters.length, normOwnVideo(ownRec).id, normOwnVideo(ownRec).mode]);
+    if (!(inGrpBook && grp && grp.own)) { runOwnSync(r); return; }
+    // In a group the starter's jump points are kept with it: everyone has the
+    // same file, so they are the same for everyone.
+    ownSyncRunRef.current = runKey;
+    authFetch("/api/user-data?group=sync&id=" + encodeURIComponent(grp.id))
+      .then(function(x){ return x.ok ? x.json() : null; }).catch(function(){ return null; })
+      .then(function(d) {
+        if (ownSyncRunRef.current !== runKey) return;
+        var g = d && d.sync;
+        if (g && g.video === recKeyOf(r) && g.sync) { setOwnSync(g); rememberOwnSync(bookMeta, g); }
+        else runOwnSync(r);
+      });
+  }, [bookMeta && bookMeta.own && bookKey(bookMeta), chapters.length, recKeyOf(ownRec), normOwnVideo(ownRec).mode]);
   var findBounds = async function(pasted) {
     var res = await runOwnSync(ownRec, pasted);
     if (!res) return;
@@ -11832,6 +11942,17 @@ export default function App() {
       }
       return false;
     }
+    var list = playlistId(raw);
+    if (list) {
+      setGrpErr("");
+      var plRec;
+      try { plRec = await readPlaylist(list); }
+      catch (e) { setGrpErr(e.message || "That playlist could not be read."); return false; }
+      if (!(await putGroupAudio(plRec))) return false;
+      setGrpAudioRaw("");
+      if (inGrpBook) applyRecording(plRec);
+      return true;
+    }
     var id = youtubeId(raw);
     // A recording is a YouTube page or a file on the web — the same two the
     // Your own book page takes. The group's field took only the first, which
@@ -11873,6 +11994,18 @@ export default function App() {
     var raw = grpAudioRaw.trim();
     if (!raw) { setGrpErr("Paste a link first."); return; }
     if (!started || !chapters.length) { setGrpErr("Open the book first — then the recording has something to play beside."); return; }
+    var mine = playlistId(raw);
+    if (mine) {
+      setGrpErr("");
+      try {
+        var plMine = await readPlaylist(mine);
+        audChosen.current = true;
+        applyRecording(plMine);
+        setGrpInfo("Playing for you. The group still hears the starter's.");
+        setGrpAudOpen(false);
+      } catch (e) { setGrpErr(e.message || "That playlist could not be read."); }
+      return;
+    }
     var yid = youtubeId(raw);
     if (!yid && !audioLinkOk(raw)) {
       setGrpErr("That is neither a YouTube link nor an audio file (mp3, m4a, ogg, wav, opus, flac).");
@@ -22728,9 +22861,9 @@ quizMode ? (
             <div className="adm-body acct-body">
               <p className="grp-intro">
                 {grpOwner
-                  ? <>A YouTube link, or a link to an audio file — mp3, m4a, ogg. Saved with «{grp.name}»:
+                  ? <>A YouTube video or playlist, or a link to an audio file — mp3, m4a, ogg. Saved with «{grp.name}»:
                       everyone reading it hears the new one within a few seconds, with nothing to reload.</>
-                  : <>A YouTube link, or a link to an audio file — mp3, m4a, ogg. It plays beside your copy
+                  : <>A YouTube video or playlist, or a link to an audio file — mp3, m4a, ogg. It plays beside your copy
                       and nobody else's; the group's own recording is {grp.ownerName ? grp.ownerName + "'s" : "the starter's"} to
                       change. Say so in the chat if the group should hear this one.</>}
               </p>
@@ -22739,8 +22872,8 @@ quizMode ? (
                   placeholder="A YouTube link, or a link to an audio file…"
                   onChange={function(e){ setGrpAudioRaw(e.target.value); setGrpErr(""); }}
                   onKeyDown={function(e){ if (e.key === "Enter") saveAudSrc(); }} />
-                <button className="grp-act go" onClick={saveAudSrc}>
-                  {grpOwner ? (grpAudioRaw.trim() ? "Save for the group" : (grp.audio ? "Clear it" : "Save")) : "Play it for me"}
+                <button className="grp-act go" disabled={plBusy} onClick={saveAudSrc}>
+                  {plBusy ? "Reading the playlist…" : grpOwner ? (grpAudioRaw.trim() ? "Save for the group" : (grp.audio ? "Clear it" : "Save")) : "Play it for me"}
                 </button>
               </div>
               {grpErr && <div className="acct-msg bad">{grpErr}</div>}
@@ -22748,6 +22881,7 @@ quizMode ? (
                 <p className="acct-note">
                   Now: {grp.audio.mode === "chapter"
                     ? Object.keys(grp.audio.byChapter || {}).length + " chapter recordings"
+                    : grp.audio.parts ? "a playlist of " + grp.audio.parts.length + " videos"
                     : (grp.audio.id ? "https://youtu.be/" + grp.audio.id : (grp.audio.url || ""))}
                 </p>
               )}
@@ -22771,7 +22905,7 @@ quizMode ? (
               </p>
               <div className="bnd-sync">
                 <button type="button" className="grp-act link" disabled={syncBusy} onClick={function(){ findBounds(""); }}>
-                  {syncBusy ? (ownSyncProg && ownSyncProg.of ? "Placing chapter " + ownSyncProg.done + " of " + ownSyncProg.of + "…" : "Reading the subtitles…") : "Find them from the subtitles again"}
+                  {syncBusy ? (ownSyncProg && ownSyncProg.of && !ownSyncProg.videos ? "Placing chapter " + ownSyncProg.done + " of " + ownSyncProg.of + "…" : "Reading the subtitles…") : "Find them from the subtitles again"}
                 </button>
                 <button type="button" className="bnd-paste-tog" onClick={function(){ setSyncPasteOpen(!syncPasteOpen); }}>
                   {syncPasteOpen ? "Hide" : "Paste subtitles instead"}
@@ -22901,6 +23035,8 @@ quizMode ? (
                           <div className="grp-audio-cur">
                             {grp.audio.mode === "chapter"
                               ? Object.keys(grp.audio.byChapter || {}).length + " chapter recordings"
+                              : grp.audio.parts
+                                ? "A playlist of " + grp.audio.parts.length + " videos, played as one"
                               : grp.audio.id
                                 ? withLinks("https://youtu.be/" + grp.audio.id)
                                 : withLinks(grp.audio.url || "")}
@@ -28403,6 +28539,16 @@ quizMode ? (
                           </>
                         )}
                         {grp.closed && <span className="grp-closed">closed — its notes stay, new marks are yours alone</span>}
+                        {inGrpBook && grp.own && (syncBusy || syncNote) && (
+                          <span className="grp-info">
+                            {syncBusy
+                              ? (ownSyncProg && ownSyncProg.videos
+                                  ? "Finding the jump points — reading subtitles, video " + ownSyncProg.done + " of " + ownSyncProg.of + "…"
+                                  : "Finding the jump points — chapter " + ((ownSyncProg && ownSyncProg.done) || 0) + " of " + ((ownSyncProg && ownSyncProg.of) || chapters.length) + "…")
+                              : syncNote.text}
+                            {!syncBusy && <button type="button" onClick={function(){ setSyncNote(null); }} aria-label="Dismiss">×</button>}
+                          </span>
+                        )}
                         {grpInfo && (
                           <span className="grp-info">{grpInfo}
                             <button type="button" onClick={function(){ setGrpInfo(""); }} aria-label="Dismiss">×</button>
@@ -28492,6 +28638,7 @@ quizMode ? (
                                 <button className="own-act" onClick={openBounds}>Set where each chapter starts</button>
                                 <span className="own-rec-n">
                                   {(function(){
+                                    if (syncBusy && ownSyncProg && ownSyncProg.videos) return "Reading the subtitles… video " + ownSyncProg.done + " of " + ownSyncProg.of + ".";
                                     if (syncBusy && ownSyncProg) return "Finding each paragraph in the recording… chapter " + ownSyncProg.done + " of " + ownSyncProg.of + ".";
                                     if (syncBusy) return "Reading the recording's subtitles…";
                                     var n = Object.keys(normOwnVideo(ownRec).bounds).length;
@@ -28619,8 +28766,9 @@ quizMode ? (
                          !(dualPane === 1 && bookMeta && bookMeta.videosEn && bookMeta.videosEn[String(cidx)]) && (
                           <div className={"chvid-dock" + (vidStuck ? " stuck" : "")}>
                             <ChapterVideo
-                              key={curChapter.youtubeId}
+                              key={curChapter.youtubeParts ? partsKey(curChapter.youtubeParts) : curChapter.youtubeId}
                               id={curChapter.youtubeId}
+                              parts={curChapter.youtubeParts}
                               start={curChapter.youtubeStart}
                               end={curChapter.youtubeEnd}
                               ctrl={ytCtrlRef} paused={!!(popup || enPop)}

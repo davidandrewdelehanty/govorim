@@ -1677,9 +1677,46 @@ function cleanAudio(raw) {
     const en = Math.max(0, Math.min(360000, Math.round(Number(v.end) || 0)));
     if (st || en) out.bounds[k] = { start: st, end: en };
   }
+  // A playlist: the videos of one reading, in order, with their lengths.
+  // `bounds` then run on one clock laid end to end across them.
+  if (out.mode === "book" && Array.isArray(a.parts)) {
+    const parts = a.parts.slice(0, 200).map(function (p) {
+      return { id: String((p && p.id) || ""), seconds: Math.max(0, Math.min(86400, Math.round(Number(p && p.seconds) || 0))) };
+    }).filter(function (p) { return YT_ID.test(p.id) && p.seconds; });
+    if (parts.length > 1) { out.parts = parts; out.id = parts[0].id; }
+  }
   if (!out.id && !out.url && !Object.keys(out.byChapter).length) return null;
   return out;
 }
+
+// The starter's jump points for the group's file: chapter → paragraph →
+// second. Numbers only — no word of the book or of its subtitles comes here.
+// Kept beside the group rather than in it, because the group is polled every
+// few seconds and this is read once.
+function cleanSync(raw) {
+  const s = raw && typeof raw === "object" ? raw : null;
+  if (!s || !s.sync || typeof s.sync !== "object") return null;
+  const num = function (v, top) { return Math.max(0, Math.min(top, Math.round(Number(v) || 0))); };
+  const out = { video: String(s.video || "").slice(0, 80), at: Date.now(), sync: {}, bounds: {}, ok: !!s.ok, auto: !!s.auto };
+  for (const k of ["chapters", "chaptersFound", "paras", "parasFound"]) out[k] = num(s[k], 200000);
+  let left = 60000;
+  for (const c of Object.keys(s.sync).slice(0, 2000)) {
+    if (!/^\d{1,4}$/.test(c) || !s.sync[c] || typeof s.sync[c] !== "object") continue;
+    const m = {};
+    for (const p of Object.keys(s.sync[c])) {
+      if (!/^\d{1,5}$/.test(p) || left-- <= 0) continue;
+      m[p] = num(s.sync[c][p], 360000);
+    }
+    out.sync[c] = m;
+  }
+  const b = s.bounds && typeof s.bounds === "object" ? s.bounds : {};
+  for (const c of Object.keys(b).slice(0, 2000)) {
+    if (/^\d{1,4}$/.test(c) && b[c]) out.bounds[c] = { start: num(b[c].start, 360000), end: num(b[c].end, 360000) };
+  }
+  return out.video ? out : null;
+}
+// Which file the points were made on: another file, other paragraphs.
+function ownMark(own) { return own ? (own.hash || own.fp || "") : ""; }
 
 function groupSummary(g) {
   return {
@@ -1984,6 +2021,24 @@ async function handleGroup(req, res, user, action) {
       if (refused) return res.status(400).json({ error: refused });
       if (!g || g.deleted) return res.status(404).json({ error: "No such group." });
       return res.status(200).json({ ok: true, audio: g.audio || null });
+    }
+
+    // The jump points the starter's browser worked out for that recording.
+    if (action === "sync" && validId) {
+      const g = (await r2GetTagged(gkey(gid))).data;
+      if (!g || g.deleted) return res.status(404).json({ error: "No such group." });
+      if (!g.members || !g.members[me.uid]) return res.status(403).json({ error: "Join the group first." });
+      const skey = `${GROUPS}/${gid}.sync.json`;
+      if (req.method === "POST") {
+        if (g.owner !== me.uid) return res.status(403).json({ error: "Only the reader who started the group can set its recording." });
+        const clean = cleanSync(body.sync);
+        if (!clean || !g.own) return res.status(400).json({ error: "No jump points to keep." });
+        clean.file = ownMark(g.own);
+        await r2Update(skey, function () { return clean; });
+        return res.status(200).json({ ok: true });
+      }
+      const kept = (await r2GetTagged(skey)).data;
+      return res.status(200).json({ sync: kept && kept.file === ownMark(g.own) ? kept : null });
     }
 
     // A line in the group's chat. Kept in the group file with everything

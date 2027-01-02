@@ -16,6 +16,8 @@
 //     localStorage beside the link (gv_own_video_v1). The server has no copy.
 //
 //   POST /api/sync
+//     { playlist: "<list id>" }      → { ok, parts: [{ id, seconds }, …] }
+//       The videos of a reading posted as a playlist, in order.
 //     { youtube: "<id>", captions: true }                           fetch only:
 //        → { ok, cues: [[seconds, "words"], …], seconds, auto, lang }
 //       The browser does the placing itself now (src/ownsync.js), for every
@@ -166,6 +168,73 @@ async function captionTracks(videoId) {
   } catch { /* nothing */ }
   return { error: "YouTube would not hand over the subtitles from here." };
 }
+
+// "1:03:59" → seconds.
+function lengthOf(t) {
+  const m = String(t || "").trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{2})$/);
+  return m ? (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + (+m[3]) : 0;
+}
+// The videos in YouTube's own description of a playlist page, in order. The
+// page has been drawn two ways (playlistVideoRenderer, and since 2025
+// lockupViewModel); both are looked for wherever they sit.
+export function playlistParts(data) {
+  const out = [], seen = new Set();
+  const add = (id, seconds) => {
+    if (/^[\w-]{11}$/.test(String(id || "")) && seconds > 0 && !seen.has(id)) { seen.add(id); out.push({ id, seconds }); }
+  };
+  const badge = o => {           // the length drawn over the thumbnail
+    let t = 0;
+    const look = x => {
+      if (t || !x || typeof x !== "object") return;
+      for (const k of Object.keys(x)) {
+        if (t) return;
+        if (k === "text" && typeof x[k] === "string") t = lengthOf(x[k]);
+        else look(x[k]);
+      }
+    };
+    look(o);
+    return t;
+  };
+  const walk = o => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) { o.forEach(walk); return; }
+    const r = o.playlistVideoRenderer || o.playlistPanelVideoRenderer;
+    if (r) { add(r.videoId, +r.lengthSeconds || badge(r.lengthText) || lengthOf(r.lengthText && r.lengthText.simpleText)); return; }
+    const l = o.lockupViewModel;
+    if (l) { if (l.contentType === "LOCKUP_CONTENT_TYPE_VIDEO") add(l.contentId, badge(l.contentImage)); return; }
+    for (const k of Object.keys(o)) walk(o[k]);
+  };
+  walk(data);
+  return out;
+}
+async function fetchPlaylist(list) {
+  try {
+    const r = await fetch("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false", {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": UA },
+      body: JSON.stringify({ browseId: "VL" + list, context: { client: { clientName: "WEB", clientVersion: "2.20250901.00.00", hl: "en", gl: "US" } } }),
+    });
+    if (r.ok) { const p = playlistParts(await r.json()); if (p.length) return p; }
+  } catch { /* try the page */ }
+  try {
+    const r = await fetch("https://www.youtube.com/playlist?list=" + encodeURIComponent(list) + "&hl=en", {
+      headers: { "user-agent": UA, "accept-language": "en", "cookie": "CONSENT=YES+cb; SOCS=CAI" },
+    });
+    const m = (await r.text()).match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+    if (m) { const p = playlistParts(JSON.parse(m[1])); if (p.length) return p; }
+  } catch { /* nothing */ }
+  // YouTube turns some servers away. Playlists in use here are written down.
+  return KNOWN_PLAYLISTS[list] || [];
+}
+const KNOWN_PLAYLISTS = {
+  // Глуховский, «Регистрация», читает Матвей Ганапольский (read 1 Jan 2027)
+  PLQ06712M7Zmo: [
+    ["tg2lLOSWX4U", "56:10"], ["zm8z6Gd9L24", "1:01:09"], ["BYw4IoQhwPg", "45:25"], ["7WoIPJedqaI", "1:11:13"],
+    ["F6ulyvyAYoo", "56:56"], ["PU1ZAbjHX3E", "59:50"], ["2Uve9KQnECM", "58:35"], ["vI4aqZqLT8Y", "1:01:02"],
+    ["GiMRypoAl1A", "1:04:41"], ["o8dUT2ZTfIw", "1:03:59"], ["OZeVzyLqtHs", "50:36"], ["wPsCixpXkSY", "49:46"],
+    ["QvXQ68dLY4Q", "47:00"], ["F_08E737yDI", "46:38"], ["ydan87tR47s", "1:07:52"],
+  ].map(([id, t]) => ({ id, seconds: lengthOf(t) })),
+};
 
 // Russian first; a track someone wrote over one YouTube generated; anything
 // at all before nothing.
@@ -340,6 +409,15 @@ export default async function handler(req, res) {
   let body = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = {}; } }
   body = body || {};
+
+  if (body.playlist) {
+    const list = String(body.playlist).trim();
+    if (!/^[\w-]{10,64}$/.test(list)) return res.status(400).json({ error: "That is not a playlist." });
+    const parts = (await fetchPlaylist(list)).slice(0, 200);
+    if (!parts.length) return res.status(200).json({ ok: false, why: "YouTube would not show that playlist — is it private?" });
+    if (parts.length < 2) return res.status(200).json({ ok: false, why: "That playlist has only one video — paste the video's own link." });
+    return res.status(200).json({ ok: true, parts });
+  }
 
   if (body.captions) {
     // The subtitles themselves, as timed cues, and nothing else: the browser
