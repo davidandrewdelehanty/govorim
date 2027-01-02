@@ -7116,16 +7116,28 @@ export default function App() {
   // read are looked at, and what is found is added to what there is.
   var addPartSubs = async function(pasted, from) {
     var r = normOwnVideo(ownRec), meta = bookMeta;
-    var split = splitCues(parseCues(pasted)).filter(function(c){ return c.length; });
+    // A file from tools/playlist_subs.py names each video before its lines;
+    // anything else is taken in order from the video that was chosen.
+    var named = String(pasted).replace(/\r/g, "").split(/^NOTE video ([\w-]{11})[^\n]*$/m), at = [], split = [];
+    for (var nm = 1; nm < named.length; nm += 2) {
+      var pk = r.parts.findIndex(function(p){ return p.id === named[nm]; });
+      var nc = pk < 0 ? [] : parseCues(named[nm + 1]);
+      if (nc.length) { at.push(pk); split.push(nc); }
+    }
+    if (named.length > 1 && !split.length) { setSyncNote({ bad: true, text: "Those subtitles are for other videos than this recording's." }); return; }
+    if (named.length < 2) {
+      split = splitCues(parseCues(pasted)).filter(function(c){ return c.length; });
+      at = split.map(function(_, z){ return from + z; });
+    }
     if (!split.length) { setSyncNote({ bad: true, text: "No subtitles could be read out of that." }); return; }
-    if (from + split.length > r.parts.length) { setSyncNote({ bad: true, text: "That is " + split.length + " transcripts, and only " + (r.parts.length - from) + " videos from number " + (from + 1) + " on." }); return; }
+    if (at[at.length - 1] >= r.parts.length) { setSyncNote({ bad: true, text: "That is " + split.length + " transcripts, and only " + (r.parts.length - from) + " videos from number " + (from + 1) + " on." }); return; }
     setSyncBusy(true); setSyncNote(null); setOwnSyncProg({ done: 0, of: split.length });
     try {
       var off = offsetsOf(r.parts);
       var old = ownSync && ownSync.video === recKeyOf(r) ? ownSync : { sync: {} };
       var sync = Object.assign({}, old.sync), bounds = Object.assign({}, r.bounds), good = [], poor = [];
       for (var q = 0; q < split.length; q++) {
-        var k = from + q, mine = [];
+        var k = at[q], mine = [];
         for (var i = 0; i < chapters.length; i++) {
           var b = bounds[i];
           if (b && b.start >= off[k] - 5 && b.start < off[k + 1] - 5) mine.push(i);
@@ -7166,7 +7178,7 @@ export default function App() {
           return n;
         });
         setSyncPaste("");
-        setSyncPart(Math.min(r.parts.length - 1, from + split.length));
+        setSyncPart(Math.min(r.parts.length - 1, at[at.length - 1] + 1));
       }
       setSyncNote({ bad: !good.length, text:
         (good.length ? "Video " + good.join(", ") + " added: " + found + " paragraphs have a ▶ now." : "") +
@@ -23009,6 +23021,17 @@ quizMode ? (
                       </select>{" "}
                       <a href={"https://www.youtube.com/watch?v=" + (nr.parts[syncPart] || nr.parts[0]).id} target="_blank" rel="noopener noreferrer">open it on YouTube</a>
                       {" "}— several may be pasted in a row, in order.
+                    </label>
+                  )}
+                  {partwise && (
+                    <label className="grp-act" style={{display:"inline-block",margin:"0 0 10px",cursor:"pointer"}}>
+                      Choose a subtitles file
+                      <input type="file" accept=".vtt,.srt,.txt,text/vtt,text/plain" hidden disabled={syncBusy}
+                        onChange={function(e){
+                          var f = e.target.files && e.target.files[0]; e.target.value = "";
+                          if (f) f.text().then(function(t){ addPartSubs(t, syncPart); })
+                            .catch(function(){ setSyncNote({ bad: true, text: "That file could not be read." }); });
+                        }} />
                     </label>
                   )}
                   <textarea className="auth-in" rows={5} value={syncPaste} spellCheck={false}

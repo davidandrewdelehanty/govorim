@@ -52,7 +52,7 @@ export function parseCues(raw) {
   }
   var out = [];
   if (/-->/.test(s)) {
-    var blocks = s.replace(/\r/g, "").split(/\n\s*\n/);
+    var blocks = s.replace(/\r/g, "").split(/\n\n+/)   /* YouTube puts a line with one space INSIDE a cue */;
     for (var b = 0; b < blocks.length; b++) {
       var blk = blocks[b];
       var m = blk.match(/(?:(\d+):)?(\d\d):(\d\d)[.,](\d+)\s+-->/);
