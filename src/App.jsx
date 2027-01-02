@@ -10728,17 +10728,26 @@ export default function App() {
   var grpPickingRef                 = useRef(false);
   grpPickingRef.current = grpPicking;
   // The group's chat: every message the poll has brought, oldest first, and
-  // whether the side panel is open. `chatSeenAt` is the newest message this
-  // reader has had in front of them, for the count on the closed tab.
+  // whether the side panel is open.
   var [grpChat, setGrpChat]         = useState([]);
   var [chatOpen, setChatOpen]       = useState(false);
-  var [chatSeenAt, setChatSeenAt]   = useState(0);
+  // The newest message this reader has had in front of them, group by group,
+  // remembered on the device so a reload does not make old talk new again.
+  var [chatSeenMap, setChatSeenMap] = useState(function(){
+    try { return JSON.parse(localStorage.getItem("gv_grpchat_seen_v1") || "null") || {}; } catch (e) { return {}; }
+  });
   var [chatDraft, setChatDraft]     = useState("");
   var [chatErr, setChatErr]         = useState("");
   var [chatBusy, setChatBusy]       = useState(false);
   var chatListRef                   = useRef(null);
-  // The reading room: one chat for everybody who is not inside a group read.
-  // The panel is the same; which room it shows follows where the reader is.
+  // A group's chat opened from the Group Reads window, without opening its
+  // book and without stepping into the group: whatever is being read stays
+  // as it is. Null when the panel is only showing the group on the page.
+  var [chatRoom, setChatRoom]       = useState(null);
+  var [roomChat, setRoomChat]       = useState([]);
+  var [roomMembers, setRoomMembers] = useState([]);
+  var [roomOwner, setRoomOwner]     = useState(false);
+  var chatRoomId                    = useRef("");
   // A reload keeps you in your group: it is remembered on the device and
   // checked against the server on the first poll.
   useEffect(function() {
@@ -10761,7 +10770,7 @@ export default function App() {
     var stop = false, timer = 0;
     grpSince.current = 0;
     setGrpItems({});
-    setGrpChat([]); setChatSeenAt(0); setChatErr("");
+    setGrpChat([]); setChatErr("");
     var tick = async function() {
       if (stop) return;
       if (document.hidden) { timer = setTimeout(tick, 4000); return; }
@@ -10816,6 +10825,42 @@ export default function App() {
     tick();
     return function(){ stop = true; clearTimeout(timer); };
   }, [grp && grp.id, me && me.id]);
+  // The same poll for a chat opened on its own. Only the talk and the members
+  // are kept: the marks belong to the book, which is not open. The group on
+  // the page already has a poll, so its chat needs no second one.
+  useEffect(function() {
+    if (!chatRoom || !me || (grp && grp.id === chatRoom.id)) return;
+    var id = chatRoom.id, since = 0, stop = false, timer = 0;
+    setRoomChat([]); setRoomMembers([]); setRoomOwner(false);
+    var tick = async function() {
+      if (stop) return;
+      if (document.hidden) { timer = setTimeout(tick, 4000); return; }
+      try {
+        var r = await authFetch("/api/user-data?group=items&id=" + encodeURIComponent(id) +
+                                "&since=" + Math.max(0, since - 5000));
+        var d = await r.json().catch(function(){ return {}; });
+        if (stop) return;
+        if (r.status === 404 || r.status === 403) { setChatErr(d.error || "That group could not be found."); return; }
+        if (r.ok) {
+          var gone = {}; (d.removed || []).forEach(function(x){ gone[x] = true; });
+          var fresh = d.chat || [];
+          if (fresh.length || (d.removed || []).length) setRoomChat(function(list) {
+            var have = {}; list.forEach(function(m){ have[m.id] = true; });
+            return list.concat(fresh.filter(function(m){ return m && m.id && !have[m.id]; }))
+              .filter(function(m){ return !gone[m.id]; })
+              .sort(function(a, b){ return a.at - b.at; }).slice(-400);
+          });
+          setRoomMembers(d.members || []);
+          setRoomOwner(!!d.isOwner);
+          if (d.group) setChatRoom(function(cur){ return cur && cur.id === id ? Object.assign({}, cur, d.group) : cur; });
+          if (d.now) since = d.now;
+        }
+      } catch (e) {}
+      if (!stop) timer = setTimeout(tick, 3000);
+    };
+    tick();
+    return function(){ stop = true; clearTimeout(timer); };
+  }, [chatRoom && chatRoom.id, grp && grp.id, me && me.id]);
 
   // The open book's fingerprint, for own books only — a library book is
   // identified by its filename and needs none.
@@ -10931,16 +10976,40 @@ export default function App() {
   // "Inside a group read" means the group's book is actually open in front of
   // the reader. Stepping back to the library is stepping out of that room,
   // even though the book is still loaded behind the page.
-  // The chat is the group's, and it is there wherever the group is: on its
-  // book, and on the page a member without the file lands on. Off the
-  // group — the library, a book of one's own — there is no chat at all.
+  // The chat's tab is there wherever the group is: on its book, and on the
+  // page a member without the file lands on. Anywhere else a group's chat is
+  // opened from the Group Reads window, which sets `chatRoom`.
   var grpNeedsFileNow = !!(grp && grp.own && !inGrpBook);
   var chatHere = !!(grp && (
     (inGrpBook && started) || (grpNeedsFileNow && !started && mode === "ownbook")
   ));
-  var chatMsgs = grpChat;
-  var chatSeen = chatSeenAt;
-
+  // The group whose chat the panel shows, and whether the panel is up.
+  var roomIsGrp = !chatRoom || !!(grp && grp.id === chatRoom.id);
+  var room = roomIsGrp ? grp : chatRoom;
+  chatRoomId.current = room ? room.id : "";
+  var chatMsgs = roomIsGrp ? grpChat : roomChat;
+  var setRoomMsgs = roomIsGrp ? setGrpChat : setRoomChat;
+  var chatMembers = roomIsGrp ? grpMembers : roomMembers;
+  var chatIsOwner = roomIsGrp ? grpOwner : roomOwner;
+  var chatShown = !!(me && me.username && room && (chatRoom || (chatOpen && chatHere && tab === "chat")));
+  var unreadIn = function(gid, times) {
+    var seen = chatSeenMap[gid] || 0;
+    return (times || []).filter(function(t){ return t > seen; }).length;
+  };
+  // Unread in the group on the page, from the messages its poll has brought.
+  var grpUnread = grp ? unreadIn(grp.id, grpChat.filter(function(m){ return !me || m.uid !== me.id; })
+                                               .map(function(m){ return m.at; })) : 0;
+  var openGroupChat = function(g) {
+    setChatErr(""); setChatDraft("");
+    setShowGroups(false);
+    if (chatHere && grp && grp.id === g.id) { setChatRoom(null); setChatOpen(true); return; }
+    setRoomChat([]);   // never the last room's lines under this one's name
+    setChatRoom(g);
+  };
+  var closeChat = function() { setChatRoom(null); setChatOpen(false); setChatErr(""); };
+  var chatCount = function(n) {
+    return n > 0 ? <span className="gchat-n" aria-label={n + " unread"}>{n > 99 ? "99+" : n}</span> : null;
+  };
 
   // Taking a line back: your own, always; anybody's, if you started the
   // group or run the site. It goes for everyone, not just for you.
@@ -10948,11 +11017,11 @@ export default function App() {
     if (!m) return;
     var mine = me && m.uid === me.id;
     if (!mine && !window.confirm("Remove " + m.name + "'s message for everyone?")) return;
-    if (!grp) return;
+    if (!room) return;
     var url = "/api/user-data?group=unsay";
     // The body's `id` is the group's; the message is named separately, as
     // `msg`.
-    var payload = { id: grp.id, msg: m.id };
+    var payload = { id: room.id, msg: m.id };
     try {
       var r = await authFetch(url, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -10960,17 +11029,18 @@ export default function App() {
       });
       var d = await r.json().catch(function(){ return {}; });
       if (!r.ok) { setChatErr(d.error || "Could not remove that."); return; }
-      setGrpChat(function(l){ return l.filter(function(x){ return x.id !== m.id; }); });
+      setRoomMsgs(function(l){ return l.filter(function(x){ return x.id !== m.id; }); });
     } catch (e) { setChatErr("Could not remove that."); }
   };
 
   var sendChat = function() {
     var text = chatDraft.trim();
     if (!text || chatBusy) return;
-    if (!grp) return;
+    if (!room) return;
     setChatBusy(true); setChatErr("");
+    var gid = room.id;
     var url = "/api/user-data?group=say";
-    var payload = { id: grp.id, text: text };
+    var payload = { id: room.id, text: text };
     authFetch(url, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -10982,7 +11052,8 @@ export default function App() {
             if (list.some(function(m){ return m.id === res.d.msg.id; })) return list;
             return list.concat([res.d.msg]);
           };
-          setGrpChat(add);
+          // Gone to another group's chat meanwhile: its own poll has this line.
+          if (chatRoomId.current === gid) setRoomMsgs(add);
         } else setChatErr((res.d && res.d.error) || "Could not send that.");
       })
       .catch(function(){ setChatErr("Could not send that — your message is still in the box."); })
@@ -10992,17 +11063,22 @@ export default function App() {
   // follows new messages down — unless the reader has scrolled up to look at
   // something older, when it stays where they put it.
   useEffect(function() {
-    if (!chatOpen || !chatMsgs.length) return;
-    var at = chatMsgs[chatMsgs.length - 1].at;
-    setChatSeenAt(at);
+    if (!chatShown || !chatMsgs.length) return;
+    var at = chatMsgs[chatMsgs.length - 1].at, gid = room.id;
+    setChatSeenMap(function(m){
+      if ((m[gid] || 0) >= at) return m;
+      var n = Object.assign({}, m); n[gid] = at;
+      try { localStorage.setItem("gv_grpchat_seen_v1", JSON.stringify(n)); } catch (e) {}
+      return n;
+    });
     var el = chatListRef.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 140) el.scrollTop = el.scrollHeight;
-  }, [chatOpen, chatMsgs]);
+  }, [chatShown, chatMsgs]);
   useEffect(function() {
-    if (!chatOpen) return;
+    if (!chatShown) return;
     var el = chatListRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [chatOpen, grp && grp.id]);
+  }, [chatShown, room && room.id]);
 
   // A mark made with a note is two writes in quick succession — the bare
   // highlight, then the note. Each item's writes go out one after another,
@@ -11610,9 +11686,11 @@ export default function App() {
   var enterGroup = function(g) {
     var slim = { id: g.id, name: g.name, filename: g.filename, title: g.title, author: g.author,
                  own: g.own || null, audio: g.audio || null };
+    if (!grp || grp.id !== slim.id) setGrpChat([]);
     setGrp(slim);
     rememberGroup(slim);
     setGrpErr("");
+    setChatRoom(null);
     setSelShared(true);
     openGroupBook(g);
   };
@@ -12020,6 +12098,7 @@ export default function App() {
       var d = await r.json().catch(function(){ return {}; });
       if (!r.ok) throw new Error(d.error || "Could not leave the group.");
       if (grp && grp.id === g.id) endLocalGroup();
+      if (chatRoom && chatRoom.id === g.id) setChatRoom(null);
       setMyGroups(function(l){ return (l || []).filter(function(x){ return x.id !== g.id; }); });
       setGrpInfo("You have left «" + g.name + "».");
       loadGroups();
@@ -12056,6 +12135,7 @@ export default function App() {
       var d = await r.json().catch(function(){ return {}; });
       if (!r.ok) throw new Error(d.error || "Could not delete it.");
       if (grp && grp.id === g.id) endLocalGroup();
+      if (chatRoom && chatRoom.id === g.id) setChatRoom(null);
       setMyGroups(function(l){ return (l || []).filter(function(x){ return x.id !== g.id; }); });
       setGroupsList(function(l){ return (l || []).filter(function(x){ return x.id !== g.id; }); });
       setGrpInfo("«" + g.name + "» is gone.");
@@ -21034,6 +21114,8 @@ quizMode ? (
         .grp-leave.warn{color:var(--rubric)}
         .grp-src{font-family:var(--sans);font-size:10px;letter-spacing:.14em;text-transform:uppercase;
           color:var(--rubric);background:none;border:1px solid var(--rule);padding:4px 9px;cursor:pointer}
+        .grp-src.chat{border-color:var(--ink);color:var(--ink)}
+        .grp-src .gchat-n,.grp-act .gchat-n{margin-left:7px}
         .grp-src:hover{border-color:var(--rubric)}
         .aud-modal{max-width:520px}
         .grp-strip,.pen-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 32px}
@@ -22374,10 +22456,9 @@ quizMode ? (
           where the copy is still on somebody's desktop — can still come in,
           read what has been said and ask for it. It is portalled to the body,
           so where it sits in the tree does not matter. */}
-      {me && me.username && tab === "chat" && chatHere && (function(){
+      {me && me.username && ((tab === "chat" && chatHere) || chatShown) && (function(){
   var myId = me.id;
-  var unread = chatMsgs.filter(function(m){ return m.at > chatSeen && m.uid !== myId; }).length;
-  var here = grpMembers.filter(function(m){ return m.here; }).length;
+  var here = chatMembers.filter(function(m){ return m.here; }).length;
   var fmtAt = function(t) {
     var d = new Date(t), now = new Date();
     var hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -22389,30 +22470,30 @@ quizMode ? (
   // banner drew over the top of the panel.
   return createPortal(
     <>
-      <button type="button" className={"gchat-tab" + (chatOpen ? " on" : "")}
-        onClick={function(){ setChatOpen(!chatOpen); }}
-        aria-label={chatOpen ? "Close the chat" : "Open the chat"}
-        title={chatOpen ? "Close the chat" : "Talk with " + grp.name}>
+      {tab === "chat" && chatHere && <button type="button" className={"gchat-tab" + (chatShown ? " on" : "")}
+        onClick={function(){ if (chatShown) closeChat(); else openGroupChat(grp); }}
+        aria-label={chatShown ? "Close the chat" : "Open the chat"}
+        title={chatShown ? "Close the chat" : "Talk with " + grp.name}>
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
              strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5h-2.5z"/>
           <path d="M8 9.5h8M8 12.5h5"/>
         </svg>
         <span className="gchat-l">Chat</span>
-        {!chatOpen && unread > 0 && <span className="gchat-n">{unread > 99 ? "99+" : unread}</span>}
-      </button>
-      {chatOpen && (
-        <aside className="gchat" data-annot-keep="" aria-label={"Chat — " + grp.name}>
+        {!chatShown && chatCount(grpUnread)}
+      </button>}
+      {chatShown && (
+        <aside className="gchat" data-annot-keep="" aria-label={"Chat — " + room.name}>
           <div className="gchat-head">
             <div>
               <div className="gchat-k">Group chat</div>
-              <div className="gchat-g">{grp.name}</div>
+              <div className="gchat-g">{room.name}</div>
               <div className="gchat-sub">
-                {(grp.title ? grp.title + " · " : "") + here + " reading now"}
+                {(room.title ? room.title + " · " : "") + here + " reading now"}
               </div>
             </div>
             <button type="button" className="gchat-x" aria-label="Close"
-              onClick={function(){ setChatOpen(false); }}>×</button>
+              onClick={closeChat}>×</button>
           </div>
           <div className="gchat-list" ref={chatListRef}>
             {!chatMsgs.length && (
@@ -22443,7 +22524,7 @@ quizMode ? (
                     )}
                     <div className="gchat-t" lang="ru">
                       {withLinks(m.text)}
-                      {(m.uid === myId || (me && me.isAdmin) || grpOwner) && (
+                      {(m.uid === myId || (me && me.isAdmin) || chatIsOwner) && (
                         <button type="button" className="gchat-del" title={m.uid === myId ? "Remove your message" : "Remove this message for everyone"}
                           aria-label="Remove this message"
                           onClick={function(){ removeChatMsg(m); }}>×</button>
@@ -22454,7 +22535,7 @@ quizMode ? (
               );
             })}
           </div>
-          {grp.closed ? (
+          {room.closed ? (
             <div className="gchat-closed">This group read is closed. Its chat stays, but it takes no new messages.</div>
           ) : (
             <form className="gchat-form" onSubmit={function(e){ e.preventDefault(); sendChat(); }}>
@@ -22769,7 +22850,7 @@ quizMode ? (
             <div className="adm-body acct-body">
               <p className="grp-intro">
                 Read a book together. Everyone in a group sees each other's highlights
-                and notes on the page, arriving within a few seconds.
+                and notes on the page, arriving within a few seconds, and every group has its own chat.
               </p>
               {!me && (
                 <div className="acct-sec">
@@ -22834,6 +22915,7 @@ quizMode ? (
                     )}
                     <div className="grp-acts">
                       <button className="grp-act go" onClick={function(){ openGroupBook(grp); }}>Open the book</button>
+                      <button className="grp-act" onClick={function(){ openGroupChat(grp); }}>Chat{chatCount(grpUnread)}</button>
                       <button className="grp-act link" onClick={leaveGroup}
                         title="Take the group off your page for now. You stay a member.">Step out</button>
                       {!grpOwner && (
@@ -22872,6 +22954,7 @@ quizMode ? (
                         </div>
                         <div className="grp-acts">
                           <button className="grp-act" onClick={function(){ enterGroup(g); }}>Open</button>
+                          <button className="grp-act" onClick={function(){ openGroupChat(g); }}>Chat{chatCount(unreadIn(g.id, g.chatTimes))}</button>
                           {me.username && g.ownerName === me.username ? (
                             <button className="grp-act link warn" disabled={grpBusy}
                               title="Delete this group and everything written in it"
@@ -28242,6 +28325,10 @@ quizMode ? (
                             whatever notice was showing, and on a phone that
                             put it on a line of its own above the fold — a
                             button nobody could find. */}
+                        {chatHere && (
+                          <button className="grp-src chat" onClick={function(){ openGroupChat(grp); }}
+                            title={"Talk with " + grp.name}>Chat{chatCount(grpUnread)}</button>
+                        )}
                         {(inGrpBook || grpOwner) && (
                           <button className="grp-src" onClick={openAudSrc}
                             title={grpOwner ? "Change the recording everyone in the group hears" : "Play a different recording beside your copy"}>

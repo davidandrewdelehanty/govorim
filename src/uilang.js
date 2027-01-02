@@ -938,6 +938,7 @@ export var UI_RU = {
   "Group Reads": "Совместное чтение",
   "Group read": "Совместное чтение",
   "Read a book together. Everyone in a group sees each other's highlights and notes on the page, arriving within a few seconds.": "Читайте книгу вместе. Все в группе видят выделения и заметки друг друга — они появляются за несколько секунд.",
+  "Read a book together. Everyone in a group sees each other's highlights and notes on the page, arriving within a few seconds, and every group has its own chat.": "Читайте книгу вместе. Все в группе видят выделения и заметки друг друга — они появляются за несколько секунд, и у каждой группы есть свой чат.",
   "Read a book together: highlights and notes shared with everyone in the group as they make them. Start a group, or join one that is already reading.": "Читайте книгу вместе: выделения и заметки видны всей группе сразу. Создайте группу или присоединитесь к уже читающей.",
   "Group reads need an account with a username — the others need to know whose note is whose.": "Для совместного чтения нужен аккаунт с именем — остальным нужно знать, чья это заметка.",
   "Choose a username first — it is what the other readers see beside your notes and messages.": "Сначала выберите имя — его видят другие читатели рядом с вашими заметками и сообщениями.",

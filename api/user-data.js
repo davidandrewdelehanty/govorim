@@ -1773,7 +1773,14 @@ async function handleGroup(req, res, user, action) {
       for (const id of ids.slice(0, 100)) {
         if (!/^[a-z0-9]{8}$/.test(id)) continue;
         const g = (await r2GetTagged(gkey(id))).data;
-        if (g && !g.deleted && g.members && g.members[me.uid]) out.push(groupSummary(g));
+        if (g && !g.deleted && g.members && g.members[me.uid]) {
+          // When the others' messages were sent, so the list can count the
+          // ones this reader has not seen. Members only: never in the index.
+          const chatTimes = (Array.isArray(g.chat) ? g.chat : [])
+            .filter(function (m) { return !m.del && m.uid !== me.uid; })
+            .slice(-100).map(function (m) { return m.at || 0; });
+          out.push(Object.assign(groupSummary(g), { chatTimes }));
+        }
       }
       out.sort(function (a, b) { return (b.lastActive || 0) - (a.lastActive || 0); });
       return res.status(200).json({ groups: out });
