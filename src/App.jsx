@@ -12183,6 +12183,45 @@ export default function App() {
     }
     applyRecording(a);
   }, [inGrpBook, grp && grp.audio && JSON.stringify(grp.audio), bookMeta && bookKey(bookMeta)]);
+  // The jump points are the group's as well. Whenever they change — the poll
+  // says so in `syncAt` — a reader with the book open takes the new ones. And
+  // the starter's device checks that the group has what it has: if the save
+  // was lost on the way, they are sent again, so nobody is left without.
+  var syncSent = useRef("");
+  useEffect(function() {
+    if (!me || !inGrpBook || !grp || !grp.own || !grp.audio) return;
+    var key = recKeyOf(ownRec), gid = grp.id, meta = bookMeta, stop = false;
+    if (!key || key !== recKeyOf(grp.audio) || normOwnVideo(ownRec).mode === "chapter") return;
+    var good = function(x) {
+      return !!(x && x.video === key && x.sync && Object.keys(x.sync).some(function(c){ return Object.keys(x.sync[c] || {}).length; }));
+    };
+    authFetch("/api/user-data?group=sync&id=" + encodeURIComponent(gid))
+      .then(function(x){ return x.ok ? x.json() : null; })
+      .then(function(d) {
+        if (stop || !d) return;
+        var g = good(d.sync) ? d.sync : null;
+        var mine = readOwnSyncs()[bookKey(meta)];
+        if (!good(mine)) mine = null;
+        if (g && (!mine || (grpOwner ? g.at > mine.at : g.at !== mine.at))) {
+          setOwnSync(g); rememberOwnSync(meta, g);
+          return;
+        }
+        if (!grpOwner || !mine || (g && g.parasFound === mine.parasFound)) return;
+        var stamp = gid + ":" + key + ":" + mine.at;
+        if (syncSent.current === stamp) return;
+        syncSent.current = stamp;
+        return authFetch("/api/user-data?group=sync", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: gid, sync: mine }),
+        }).then(function(x) {
+          if (!x.ok) throw new Error("not saved");
+          setGrpInfo("The jump points are saved for everyone in the group.");
+        });
+      })
+      .catch(function(){ syncSent.current = ""; });
+    return function(){ stop = true; };
+  }, [me && me.id, inGrpBook, grpOwner, grp && grp.id, grp && grp.syncAt, grp && grp.audio && recKeyOf(grp.audio),
+      recKeyOf(ownRec), bookMeta && bookKey(bookMeta), ownSync && ownSync.at]);
 
   var cancelGroupPick = function() {
     setGrpPicking(false);

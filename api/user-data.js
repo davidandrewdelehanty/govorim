@@ -1721,7 +1721,7 @@ function ownMark(own) { return own ? (own.hash || own.fp || "") : ""; }
 function groupSummary(g) {
   return {
     id: g.id, name: g.name, filename: g.filename, title: g.title, author: g.author,
-    own: g.own || null, audio: g.audio || null,
+    own: g.own || null, audio: g.audio || null, syncAt: g.syncAt || 0,
     ownerName: g.ownerName, createdAt: g.createdAt, lastActive: groupActivity(g),
     closed: !!g.closed,
     members: Object.keys(g.members || {}).length,
@@ -2035,6 +2035,13 @@ async function handleGroup(req, res, user, action) {
         if (!clean || !g.own) return res.status(400).json({ error: "No jump points to keep." });
         clean.file = ownMark(g.own);
         await r2Update(skey, function () { return clean; });
+        // Said in the group itself, which everyone in it is polling, so a
+        // reader with the book already open fetches them there and then.
+        await r2Update(gkey(gid), function (c) {
+          if (!c || c.deleted) return undefined;
+          c.syncAt = clean.at;
+          return c;
+        });
         return res.status(200).json({ ok: true });
       }
       const kept = (await r2GetTagged(skey)).data;
